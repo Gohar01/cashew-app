@@ -135,24 +135,25 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const subTotal = linked.reduce((acc, w) => acc + w.balance, 0);
     const calculatedSum = Math.round((wallet.balance + subTotal) * 100) / 100;
 
-    // For Meezan, subtract each envelope's below-line amount (e.g. "Rs 2,000 to MCF")
+    // Exclude [Compensate Meezan] entries and the 4 unallocated Nov 2026 monthly share entries
     // when computing Meezan's Actual Physical Balance.
-    const getEnvelopeDeduction = (w: Wallet) => {
-      if (!w.monthlyNote) return 0;
-      const m = w.monthlyNote.match(/^Rs\s*([\d,]+(?:\.\d+)?)\s+to\s+/i);
-      if (!m) return 0;
-      const val = parseFloat(m[1].replace(/,/g, ''));
-      return isNaN(val) ? 0 : val;
-    };
-    const pendingTransfers = isMeezan
-      ? linked.reduce((acc, w) => acc + getEnvelopeDeduction(w), 0)
+    const excludedNovShareIds = new Set([
+      'tx-cashew-12',
+      'tx-cashew-26',
+      'tx-cashew-30',
+      'tx-cashew-50',
+    ]);
+    const excludedShareTotal = isMeezan
+      ? transactions
+          .filter((t) => !t.deletedAt && excludedNovShareIds.has(t.id))
+          .reduce((acc, t) => acc + t.amount, 0)
       : 0;
     const compensationTotal = isMeezan
       ? transactions
           .filter((t) => !t.deletedAt && isEnvelopeCompensationTx(t))
           .reduce((acc, t) => acc + t.amount, 0)
       : 0;
-    const totalAdjustment = Math.round((pendingTransfers + compensationTotal) * 100) / 100;
+    const totalAdjustment = Math.round((excludedShareTotal + compensationTotal) * 100) / 100;
     const actualBalance = Math.round((calculatedSum - totalAdjustment) * 100) / 100;
 
     return {
@@ -1284,7 +1285,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               maximumFractionDigits: 2,
                             })}
                           </strong>
-                          . After subtracting envelope transfer notes &amp; compensation entries ({currencySymbol}
+                          . After subtracting excluded monthly shares &amp; compensation entries ({currencySymbol}
                           {discrepancy.toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
