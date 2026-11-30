@@ -10,6 +10,7 @@ import { Transaction, Category, Wallet, TransactionType } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
 import { isDebtSettlementTx, isDebtAccount, isBorrowedExpenseTx } from '../utils/debt';
+import { matchesTransactionSearch } from '../utils/search';
 
 interface TransactionsViewProps {
   transactions: Transaction[];
@@ -58,13 +59,10 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
     return transactions
       .filter((tx) => {
         // Search filter
-        if (searchTerm) {
+        if (searchTerm.trim()) {
           const cat = categoryMap.get(tx.categoryId);
-          const term = searchTerm.toLowerCase();
-          const matchTitle = tx.title.toLowerCase().includes(term);
-          const matchNote = tx.note?.toLowerCase().includes(term);
-          const matchCat = cat?.name.toLowerCase().includes(term);
-          if (!matchTitle && !matchNote && !matchCat) return false;
+          const wal = walletMap.get(tx.walletId);
+          if (!matchesTransactionSearch(tx, searchTerm, cat?.name, wal?.name)) return false;
         }
 
         // Type filter
@@ -79,7 +77,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         return true;
       })
       .sort(compareTransactionsDesc);
-  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, categoryMap]);
+  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, categoryMap, walletMap]);
 
   // Slice for high-performance rendering of thousands of records
   const displayTransactions = useMemo(() => {
@@ -96,7 +94,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             <Search size={18} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by title, note, or category..."
+              placeholder="Search by title, amount, note, or category..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-4 py-2 text-sm text-slate-800 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 transition-all"

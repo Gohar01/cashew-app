@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Transaction, Category, Wallet, AppSettings } from '../types';
 import { CategoryIcon } from './CategoryIcon';
+import { matchesTransactionSearch } from '../utils/search';
 
 interface TrashModalProps {
   isOpen: boolean;
@@ -47,15 +48,10 @@ export const TrashModal: React.FC<TrashModalProps> = ({
 
   const filteredTrash = useMemo(() => {
     if (!searchTerm.trim()) return trashTransactions;
-    const term = searchTerm.toLowerCase();
     return trashTransactions.filter((tx) => {
-      const titleMatch = tx.title.toLowerCase().includes(term);
-      const noteMatch = tx.note?.toLowerCase().includes(term);
       const cat = categoryMap.get(tx.categoryId);
-      const catMatch = cat?.name.toLowerCase().includes(term);
       const wal = walletMap.get(tx.walletId);
-      const walMatch = wal?.name.toLowerCase().includes(term);
-      return titleMatch || noteMatch || catMatch || walMatch;
+      return matchesTransactionSearch(tx, searchTerm, cat?.name, wal?.name);
     });
   }, [trashTransactions, searchTerm, categoryMap, walletMap]);
 

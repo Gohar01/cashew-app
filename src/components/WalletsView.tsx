@@ -28,6 +28,7 @@ import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
 import { isBorrowedExpenseTx, isEnvelopeCompensationTx } from '../utils/debt';
+import { matchesTransactionSearch } from '../utils/search';
 
 interface WalletsViewProps {
   wallets: Wallet[];
@@ -240,14 +241,9 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     return walletTransactions.filter((tx) => {
       if (ledgerTypeFilter !== 'all' && tx.type !== ledgerTypeFilter) return false;
       if (ledgerSearch.trim()) {
-        const query = ledgerSearch.toLowerCase();
         const cat = categoryMap.get(tx.categoryId);
         const wal = walletMap.get(tx.walletId);
-        const matchTitle = tx.title.toLowerCase().includes(query);
-        const matchNote = tx.note?.toLowerCase().includes(query);
-        const matchCat = cat?.name.toLowerCase().includes(query);
-        const matchWal = wal?.name.toLowerCase().includes(query);
-        if (!matchTitle && !matchNote && !matchCat && !matchWal) return false;
+        if (!matchesTransactionSearch(tx, ledgerSearch, cat?.name, wal?.name)) return false;
       }
       return true;
     });
