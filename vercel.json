@@ -3,7 +3,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/((?!assets/|sw\\.js|workbox-.*\\.js|manifest\\.webmanifest|.*\\.(?:js|css|png|svg|ico|json)).*)",
       "destination": "/"
     }
   ]
