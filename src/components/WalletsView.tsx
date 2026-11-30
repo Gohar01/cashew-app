@@ -146,12 +146,18 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const pendingTransfers = isMeezan
       ? linked.reduce((acc, w) => acc + getEnvelopeDeduction(w), 0)
       : 0;
-    const actualBalance = Math.round((calculatedSum - pendingTransfers) * 100) / 100;
+    const compensationTotal = isMeezan
+      ? transactions
+          .filter((t) => !t.deletedAt && isEnvelopeCompensationTx(t))
+          .reduce((acc, t) => acc + t.amount, 0)
+      : 0;
+    const totalAdjustment = Math.round((pendingTransfers + compensationTotal) * 100) / 100;
+    const actualBalance = Math.round((calculatedSum - totalAdjustment) * 100) / 100;
 
     return {
       actualBalance,
       calculatedSum,
-      discrepancy: pendingTransfers,
+      discrepancy: totalAdjustment,
       linkedWallets: linked,
     };
   };
@@ -1272,7 +1278,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     <div className="flex items-start sm:items-center gap-2">
                       <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
                       <div className="text-amber-900 leading-snug">
-                        <span className="font-extrabold">Pending Mutual Fund Transfers:</span>{' '}
+                        <span className="font-extrabold">Envelope & Compensation Adjustments:</span>{' '}
                         <span>
                           Combined sum across all {linkedWallets.length + 1} envelopes is{' '}
                           <strong>
@@ -1282,7 +1288,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               maximumFractionDigits: 2,
                             })}
                           </strong>
-                          . After subtracting envelope transfer notes ({currencySymbol}
+                          . After subtracting envelope transfer notes &amp; compensation entries ({currencySymbol}
                           {discrepancy.toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
