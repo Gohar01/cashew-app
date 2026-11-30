@@ -1,7 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Check, ArrowRightLeft } from 'lucide-react';
 import { Transaction, Category, Wallet, TransactionType } from '../types';
-import { isDebtAccount, isDebtSettlementTx, getDebtTransferType } from '../utils/debt';
+import {
+  isDebtAccount,
+  isDebtSettlementTx,
+  getDebtTransferType,
+  MEEZAN_COMPENSABLE_ENVELOPES,
+  isEnvelopeCompensationTx,
+} from '../utils/debt';
 import { SearchableSelect, SearchableSelectOption } from './SearchableSelect';
 
 interface TransactionModalProps {
@@ -39,6 +45,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   });
   const [note, setNote] = useState('');
   const [isBorrowed, setIsBorrowed] = useState(false);
+  const [isEnvelopeComp, setIsEnvelopeComp] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -52,6 +59,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setToWalletId(editingTransaction.toWalletId || '');
       setIsDebtSettlement(isDebtSettlementTx(editingTransaction));
       setIsBorrowed(Boolean(editingTransaction.isBorrowedExpense || editingTransaction.note?.includes('[Paid on Credit]')));
+      setIsEnvelopeComp(isEnvelopeCompensationTx(editingTransaction));
       setDate(editingTransaction.date);
       if (editingTransaction.createdAt) {
         const d = new Date(editingTransaction.createdAt);
@@ -74,6 +82,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         isDebtAccount(otherWallet)
       );
       setIsBorrowed(false);
+      setIsEnvelopeComp(false);
       setDate(new Date().toISOString().split('T')[0]);
       const now = new Date();
       setTime(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
@@ -139,24 +148,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       }
     }
 
+    const isCompensating = type === 'transfer' && MEEZAN_COMPENSABLE_ENVELOPES.has(toWalletId) && isEnvelopeComp;
+
     const transferCategory = categories.find((c) => c.id === 'cat-balance-correction') || categories[0];
     const activeCategory = type === 'transfer' ? transferCategory : selectedCategory;
     const defaultTitle = type === 'transfer'
-      ? `${fromWallet?.name || 'Account'} → ${toWallet?.name || 'Account'}`
+      ? isCompensating
+        ? `Compensate ${toWallet?.name || 'Envelope'}`
+        : `${fromWallet?.name || 'Account'} → ${toWallet?.name || 'Account'}`
       : (selectedCategory?.name || 'Untitled');
 
     const finalTitle = title.trim() || defaultTitle;
     let finalNote = note.trim();
     if (type === 'transfer') {
-      if (debtType === 'loan') {
-        const defaultNote = `[Loan Given]\nTransferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
-        finalNote = finalNote ? (finalNote.includes('[Loan Given]') ? finalNote : `[Loan Given] ${finalNote}`) : defaultNote;
-      } else if (debtType === 'repayment') {
-        const defaultNote = `[Debt Settlement]\nTransferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
-        finalNote = finalNote ? (finalNote.includes('[Debt Settlement]') ? finalNote : `[Debt Settlement] ${finalNote}`) : defaultNote;
+      if (isCompensating) {
+        const cleanNote = finalNote.replace(/\[Compensate Meezan\]\s*/g, '').trim();
+        const defaultNote = `[Compensate Meezan]\nTransferred Balance\n${fromWallet?.name} → Meezan`;
+        finalNote = cleanNote ? `[Compensate Meezan] ${cleanNote}` : defaultNote;
       } else {
-        const defaultNote = `Transferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
-        finalNote = finalNote || defaultNote;
+        finalNote = finalNote.replace(/\[Compensate Meezan\]\s*/g, '').trim();
+        if (debtType === 'loan') {
+          const defaultNote = `[Loan Given]\nTransferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
+          finalNote = finalNote ? (finalNote.includes('[Loan Given]') ? finalNote : `[Loan Given] ${finalNote}`) : defaultNote;
+        } else if (debtType === 'repayment') {
+          const defaultNote = `[Debt Settlement]\nTransferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
+          finalNote = finalNote ? (finalNote.includes('[Debt Settlement]') ? finalNote : `[Debt Settlement] ${finalNote}`) : defaultNote;
+        } else {
+          const defaultNote = `Transferred Balance\n${fromWallet?.name} → ${toWallet?.name}`;
+          finalNote = finalNote || defaultNote;
+        }
       }
     }
 
@@ -180,6 +200,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       note: finalNote,
       isDebtSettlement: type === 'transfer' ? (debtType !== 'standard') : false,
       isBorrowedExpense: type === 'expense' ? isBorrowed : false,
+      isEnvelopeCompensation: isCompensating,
     });
     onClose();
   };
@@ -360,6 +381,43 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Compensate Meezan Bank Toggle (for Meezan savings envelopes except Profit) */}
+              {MEEZAN_COMPENSABLE_ENVELOPES.has(toWalletId) && (
+                <div
+                  className={`p-2.5 rounded-xl border transition-all ${
+                    isEnvelopeComp
+                      ? 'bg-emerald-50/95 border-emerald-300 text-emerald-950 shadow-2xs'
+                      : 'bg-white/90 border-indigo-200 text-slate-700'
+                  }`}
+                >
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={isEnvelopeComp}
+                      onChange={(e) => setIsEnvelopeComp(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded-md border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900">
+                          Compensate Meezan Bank (reduce Meezan negative balance)
+                        </span>
+                        {isEnvelopeComp && (
+                          <span className="text-[9px] bg-emerald-600 text-white font-black px-1.5 py-0.5 rounded-md uppercase tracking-wider">
+                            MEEZAN +
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[10px] text-slate-600 mt-0.5 leading-snug">
+                        {isEnvelopeComp
+                          ? `Deducts ${currencySymbol}${amount || '0'} from ${fromWallet?.name || 'Source'} and adds +${currencySymbol}${amount || '0'} to Meezan Bank. ${toWallet?.name || 'Envelope'} stays unchanged.`
+                          : `Normal transfer: adds +${currencySymbol}${amount || '0'} to ${toWallet?.name || 'Envelope'}.`}
+                      </p>
+                    </div>
+                  </label>
+                </div>
+              )}
             </div>
           ) : (
             /* Category & Wallet Dropdowns */

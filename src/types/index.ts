@@ -37,6 +37,7 @@ export interface Transaction {
   createdAt: number;
   isDebtSettlement?: boolean; // True if this transfer is a debt / lent settlement
   isBorrowedExpense?: boolean; // True if expense was paid by someone else on credit (increases debt owed to person)
+  isEnvelopeCompensation?: boolean; // True if transfer to a Meezan envelope compensates Meezan's negative balance instead of adding to envelope
   deletedAt?: string | null; // ISO timestamp when moved to trash
 }
 

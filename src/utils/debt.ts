@@ -114,6 +114,28 @@ export function isBorrowedExpenseTx(tx: Transaction): boolean {
 }
 
 /**
+ * Meezan savings envelopes that can be compensated into Meezan Bank
+ * (all Meezan savings envelopes except Profit).
+ */
+export const MEEZAN_COMPENSABLE_ENVELOPES = new Set([
+  'wal-emergency-fund--mcf-',
+  'wal-tbi-in-haier-tender--miacf-',
+  'wal-tbi-in-dao-proptech--mfpf-',
+  'wal-tbi-in-candyland-tender--kmif-',
+  'wal-tbi-in-mahana-gold-fund--mgsf-',
+]);
+
+/**
+ * Returns true if a transfer to a Meezan savings envelope is a compensation
+ * entry that should credit Meezan Bank (wal-meezan) without increasing the envelope.
+ */
+export function isEnvelopeCompensationTx(tx: Transaction): boolean {
+  if (tx.isEnvelopeCompensation === true) return true;
+  if (tx.note && tx.note.includes('[Compensate Meezan]')) return true;
+  return false;
+}
+
+/**
  * Calculates the exact balance delta this transaction has on a target wallet.
  * Positive return value means wallet balance increases.
  * Negative return value means wallet balance decreases.
@@ -126,6 +148,19 @@ export function getTxBalanceDelta(
   const isTransfer = tx.type === 'transfer' && Boolean(tx.toWalletId);
 
   if (isTransfer) {
+    // Compensation transfer to a Meezan savings envelope (except Profit):
+    // Deducts from source (e.g. Habib Metro), credits Meezan Bank (wal-meezan) to reduce negative balance,
+    // and leaves the destination envelope balance unchanged.
+    if (
+      isEnvelopeCompensationTx(tx) &&
+      tx.toWalletId &&
+      MEEZAN_COMPENSABLE_ENVELOPES.has(tx.toWalletId)
+    ) {
+      if (targetWalletId === tx.walletId) return -tx.amount;
+      if (targetWalletId === 'wal-meezan') return tx.amount;
+      return 0;
+    }
+
     const fromW = wallets?.find((w) => w.id === tx.walletId);
     const toW = wallets?.find((w) => w.id === tx.toWalletId);
     const sourceIsDebt = wallets ? isDebtAccount(fromW) : KNOWN_DEBT_ACCOUNTS.has(tx.walletId);

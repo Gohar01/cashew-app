@@ -27,7 +27,7 @@ import {
 import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
-import { isBorrowedExpenseTx } from '../utils/debt';
+import { isBorrowedExpenseTx, isEnvelopeCompensationTx } from '../utils/debt';
 
 interface WalletsViewProps {
   wallets: Wallet[];
@@ -206,7 +206,12 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     }
 
     return transactions
-      .filter((t) => allowedWalletIds.has(t.walletId) || (t.toWalletId && allowedWalletIds.has(t.toWalletId)))
+      .filter(
+        (t) =>
+          allowedWalletIds.has(t.walletId) ||
+          (t.toWalletId && allowedWalletIds.has(t.toWalletId)) ||
+          (allowedWalletIds.has('wal-meezan') && isEnvelopeCompensationTx(t))
+      )
       .sort(compareTransactionsDesc);
   }, [transactions, selectedWalletId, includeLinkedSubAccounts, activeDetailWallet, activeLinkedWallets]);
 

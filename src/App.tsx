@@ -345,6 +345,8 @@ export function App() {
         note: txData.note,
         createdAt: txData.createdAt || Date.now(),
         isDebtSettlement: txData.isDebtSettlement,
+        isBorrowedExpense: txData.isBorrowedExpense,
+        isEnvelopeCompensation: txData.isEnvelopeCompensation,
       };
 
       localTxMutationsRef.current.set(newTx.id, { action: 'save', timestamp: Date.now() });

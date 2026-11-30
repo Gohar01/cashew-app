@@ -57,6 +57,7 @@ export function mapRowToTransaction(row: any): Transaction {
     createdAt: Number(row.created_at),
     deletedAt: row.deleted_at || undefined,
     isBorrowedExpense: row.is_borrowed_expense ?? Boolean(row.note?.includes('[Paid on Credit]')),
+    isEnvelopeCompensation: Boolean(row.note?.includes('[Compensate Meezan]')),
   };
 }
 
