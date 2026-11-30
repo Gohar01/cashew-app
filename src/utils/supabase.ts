@@ -61,12 +61,15 @@ export function mapRowToTransaction(row: any): Transaction {
   };
 }
 
+export const WALLET_ORDER_CONFIG_ID = '__wallet_order__';
+
 // Fetch all core data from Supabase
 export async function fetchAllFromSupabase(): Promise<{
   wallets: Wallet[];
   categories: Category[];
   budgets: Budget[];
   transactions: Transaction[];
+  walletOrder: string[];
 } | null> {
   try {
     // 1. Fetch metadata in parallel
@@ -108,12 +111,19 @@ export async function fetchAllFromSupabase(): Promise<{
       page++;
     }
 
+    const walletOrderRow = (bRes.data || []).find((row: any) => row.id === WALLET_ORDER_CONFIG_ID);
+    const walletOrder: string[] = Array.isArray(walletOrderRow?.category_ids)
+      ? walletOrderRow.category_ids
+      : [];
+
     const wallets: Wallet[] = (wRes.data || []).map(mapRowToWallet);
     const categories: Category[] = (cRes.data || []).map(mapRowToCategory);
-    const budgets: Budget[] = (bRes.data || []).map(mapRowToBudget);
+    const budgets: Budget[] = (bRes.data || [])
+      .filter((row: any) => row.id !== WALLET_ORDER_CONFIG_ID)
+      .map(mapRowToBudget);
     const transactions: Transaction[] = allTxRows.map(mapRowToTransaction);
 
-    return { wallets, categories, budgets, transactions };
+    return { wallets, categories, budgets, transactions, walletOrder };
   } catch (err) {
     console.error('Failed to load data from Supabase:', err);
     return null;
@@ -306,6 +316,29 @@ export async function dbUpsertWallets(wallets: Wallet[]): Promise<boolean> {
     return true;
   } catch (err) {
     console.error('dbUpsertWallets error:', err);
+    return false;
+  }
+}
+
+// Save custom wallet order to Supabase so mobile and desktop stay in sync
+export async function dbSaveWalletOrder(order: string[]): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  try {
+    const { error } = await supabase.from('budgets').upsert({
+      id: WALLET_ORDER_CONFIG_ID,
+      name: 'Wallet Order Config',
+      limit_amount: 0,
+      period: 'system',
+      category_ids: order,
+      created_at: Date.now(),
+    });
+    if (error) {
+      console.error('dbSaveWalletOrder error:', error);
+      return false;
+    }
+    return true;
+  } catch (err) {
+    console.error('dbSaveWalletOrder error:', err);
     return false;
   }
 }

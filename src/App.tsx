@@ -18,6 +18,7 @@ import {
   mapRowToWallet,
   mapRowToCategory,
   mapRowToBudget,
+  WALLET_ORDER_CONFIG_ID,
 } from './utils/supabase';
 import {
   DEFAULT_CATEGORIES,
@@ -84,6 +85,7 @@ export function App() {
   // Track local mutations so our client's own optimistic actions are not overridden or delayed
   const localTxMutationsRef = useRef<Map<string, { action: 'delete' | 'restore' | 'save' | 'purge'; timestamp: number }>>(new Map());
   const localWalletMutationRef = useRef<number>(0);
+  const localWalletOrderMutationRef = useRef<number>(0);
   const isSyncingRef = useRef(false);
 
   // Save to storage on change
@@ -130,6 +132,19 @@ export function App() {
         if (!isMounted) return;
 
         if (cloudData) {
+          if (
+            cloudData.walletOrder &&
+            cloudData.walletOrder.length > 0 &&
+            Date.now() - localWalletOrderMutationRef.current > 5000
+          ) {
+            Storage.saveWalletOrder(cloudData.walletOrder);
+          } else if (
+            Storage.getWalletOrder().length > 0 &&
+            (!cloudData.walletOrder || cloudData.walletOrder.length === 0)
+          ) {
+            persistOrQueue({ type: 'save_wallet_order', order: Storage.getWalletOrder() });
+          }
+
           if (cloudData.wallets.length > 0 && Date.now() - localWalletMutationRef.current > 5000) {
             setWallets(Storage.applyWalletOrder(cloudData.wallets));
           }
@@ -279,6 +294,17 @@ export function App() {
         }
       } else if (table === 'budgets') {
         if (newRow) {
+          if (newRow.id === WALLET_ORDER_CONFIG_ID) {
+            if (Date.now() - localWalletOrderMutationRef.current < 5000) {
+              return;
+            }
+            const order = Array.isArray(newRow.category_ids) ? newRow.category_ids : [];
+            if (order.length > 0) {
+              Storage.saveWalletOrder(order);
+              setWallets((prev) => Storage.applyWalletOrder(prev));
+            }
+            return;
+          }
           const b = mapRowToBudget(newRow);
           setBudgets((prev) => {
             const exists = prev.some((item) => item.id === b.id);
@@ -586,13 +612,19 @@ export function App() {
               onDeleteWallet={(id) => {
                 setWallets((prev) => {
                   const next = prev.filter((w) => w.id !== id);
-                  Storage.saveWalletOrder(next.map((w) => w.id));
+                  const order = next.map((w) => w.id);
+                  localWalletOrderMutationRef.current = Date.now();
+                  Storage.saveWalletOrder(order);
+                  persistOrQueue({ type: 'save_wallet_order', order });
                   return next;
                 });
               }}
               onReorderWallets={(reordered) => {
-                Storage.saveWalletOrder(reordered.map((w) => w.id));
+                const order = reordered.map((w) => w.id);
+                localWalletOrderMutationRef.current = Date.now();
+                Storage.saveWalletOrder(order);
                 setWallets(reordered);
+                persistOrQueue({ type: 'save_wallet_order', order });
               }}
               onEditTransaction={(tx) => {
                 setEditingTransaction(tx);

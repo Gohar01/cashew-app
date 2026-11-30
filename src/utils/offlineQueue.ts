@@ -6,6 +6,7 @@ import {
   dbPermanentDeleteTransaction,
   dbEmptyTrash,
   dbUpsertWallets,
+  dbSaveWalletOrder,
 } from './supabase';
 
 const OFFLINE_QUEUE_KEY = 'cashew_offline_queue_v1';
@@ -16,7 +17,8 @@ export type OfflineOp =
   | { type: 'restore_tx'; id: string }
   | { type: 'permanent_delete_tx'; id: string }
   | { type: 'empty_trash' }
-  | { type: 'upsert_wallets'; wallets: Wallet[] };
+  | { type: 'upsert_wallets'; wallets: Wallet[] }
+  | { type: 'save_wallet_order'; order: string[] };
 
 export function getOfflineQueue(): OfflineOp[] {
   try {
@@ -43,6 +45,8 @@ export function enqueueOfflineOp(op: OfflineOp): OfflineOp[] {
   if (op.type === 'upsert_wallets') {
     // Only keep the latest wallet snapshot
     queue = queue.filter((item) => item.type !== 'upsert_wallets');
+  } else if (op.type === 'save_wallet_order') {
+    queue = queue.filter((item) => item.type !== 'save_wallet_order');
   } else if (op.type === 'upsert_tx') {
     queue = queue.filter((item) => !(item.type === 'upsert_tx' && item.tx.id === op.tx.id));
   } else if (op.type === 'permanent_delete_tx') {
@@ -78,6 +82,8 @@ export async function executeOp(op: OfflineOp): Promise<boolean> {
       return dbEmptyTrash();
     case 'upsert_wallets':
       return dbUpsertWallets(op.wallets);
+    case 'save_wallet_order':
+      return dbSaveWalletOrder(op.order);
   }
 }
 
