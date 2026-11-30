@@ -18,7 +18,6 @@ export function mapRowToWallet(row: any): Wallet {
     parentWalletId: row.parent_wallet_id,
     monthlyNote: row.monthly_note,
     linkedAccountIds: Array.isArray(row.linked_account_ids) ? row.linked_account_ids : [],
-    reconciledBalance: row.id === 'wal-meezan' ? 74504.39 : undefined,
   };
 }
 

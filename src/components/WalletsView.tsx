@@ -134,15 +134,10 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const subTotal = linked.reduce((acc, w) => acc + w.balance, 0);
     const calculatedSum = Math.round((wallet.balance + subTotal) * 100) / 100;
 
-    // Historical bank statement reconciliation offset for Meezan (82,504.39 - 74,504.39 = 8,000.00)
-    // Apply as a fixed offset so new transactions update actualBalance dynamically in real time.
-    const discrepancy = isMeezan ? 8000 : 0;
-    const actualBalance = Math.round((calculatedSum - discrepancy) * 100) / 100;
-
     return {
-      actualBalance,
+      actualBalance: calculatedSum,
       calculatedSum,
-      discrepancy,
+      discrepancy: 0,
       linkedWallets: linked,
     };
   };

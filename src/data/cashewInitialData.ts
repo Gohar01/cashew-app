@@ -411,7 +411,6 @@ export const CASHEW_WALLETS: Wallet[] = [
     "id": "wal-meezan",
     "name": "Meezan",
     "balance": -458216.1,
-    "reconciledBalance": 74504.39,
     "currency": "PKR",
     "color": "#059669",
     "icon": "Landmark",

@@ -70,14 +70,11 @@ export const Storage = {
         if (def.linkedAccountIds) updated.linkedAccountIds = def.linkedAccountIds;
         if (def.parentWalletId) updated.parentWalletId = def.parentWalletId;
         if (def.monthlyNote) updated.monthlyNote = def.monthlyNote;
-        if (def.reconciledBalance !== undefined) updated.reconciledBalance = def.reconciledBalance;
       }
 
       // Hard safety guarantees for physical bank grouping
       if (updated.id === 'wal-meezan') {
-        if (def?.reconciledBalance !== undefined) {
-          updated.reconciledBalance = def.reconciledBalance;
-        }
+        delete updated.reconciledBalance;
         if (!updated.linkedAccountIds?.includes('wal-charity')) {
           updated.linkedAccountIds = [...(updated.linkedAccountIds || []), 'wal-charity'];
         }
