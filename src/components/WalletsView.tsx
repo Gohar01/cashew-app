@@ -105,20 +105,28 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
   }, [transactions]);
 
   // Helper: sum any "Pending Rs <amount> from <WalletName>" or "<amount> in <WalletName>" in other wallets' monthlyNotes
-  const getPendingHeldInWallet = (wallet: Wallet): number => {
+  const getPendingHeldDetails = (wallet: Wallet): { total: number; labels: string[] } => {
     const escapedName = wallet.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp(
       `(?:Pending\\s+Rs\\s*([\\d,]+(?:\\.\\d+)?)\\s+from\\s+${escapedName}\\b|([\\d,]+(?:\\.\\d+)?)\\s+in\\s+${escapedName}\\b)`,
       'i'
     );
-    return wallets.reduce((acc, w) => {
-      if (!w.monthlyNote) return acc;
-      const m = w.monthlyNote.match(regex);
-      if (!m) return acc;
-      const val = parseFloat((m[1] || m[2]).replace(/,/g, ''));
-      return acc + (isNaN(val) ? 0 : val);
-    }, 0);
+    return wallets.reduce<{ total: number; labels: string[] }>(
+      (acc, w) => {
+        if (!w.monthlyNote) return acc;
+        const m = w.monthlyNote.match(regex);
+        if (!m) return acc;
+        const val = parseFloat((m[1] || m[2]).replace(/,/g, ''));
+        if (isNaN(val) || val <= 0) return acc;
+        acc.total += val;
+        acc.labels.push(`${w.name} (${currencySymbol}${val.toLocaleString('en-US')})`);
+        return acc;
+      },
+      { total: 0, labels: [] }
+    );
   };
+
+  const getPendingHeldInWallet = (wallet: Wallet): number => getPendingHeldDetails(wallet).total;
 
   // Helper: compute actual combined physical balance for a wallet
   const getActualPhysicalBalance = (
@@ -577,9 +585,11 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
             const isDropTarget = dragOverIndex === originalIndex && draggedIndex !== originalIndex;
             const txCount = walletTxCountMap.get(wallet.id) || 0;
 
-            // Check if this wallet has linked sub-accounts (e.g. Meezan, Habibmetro)
+            // Check if this wallet has linked sub-accounts (e.g. Meezan, Habibmetro) or held pending funds (e.g. Cash)
             const { actualBalance, linkedWallets } = getActualPhysicalBalance(wallet);
             const hasLinkedAccounts = linkedWallets.length > 0;
+            const pendingHeldDetails = !hasLinkedAccounts ? getPendingHeldDetails(wallet) : { total: 0, labels: [] };
+            const showCombinedCard = hasLinkedAccounts || pendingHeldDetails.total > 0;
 
             // Check if this wallet is a sub-account of a parent (e.g. Dad, Extra, MCF, MIACF, MFPF, etc.)
             const parentWallet = wallet.parentWalletId ? walletMap.get(wallet.parentWalletId) : null;
@@ -616,13 +626,17 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                         #{originalIndex + 1}
                       </span>
                     )}
-                    {hasLinkedAccounts && (
+                    {showCombinedCard && (
                       <span
                         className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1"
-                        title="Physical bank account combining sub-accounts"
+                        title={
+                          hasLinkedAccounts
+                            ? 'Physical bank account combining sub-accounts'
+                            : 'Physical cash combining pending envelope funds'
+                        }
                       >
                         <Layers size={11} />
-                        <span>Bank Combined</span>
+                        <span>{hasLinkedAccounts ? 'Bank Combined' : 'Cash Combined'}</span>
                       </span>
                     )}
                   </div>
@@ -700,15 +714,15 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     {wallet.name}
                   </h4>
 
-                  {/* SPECIAL DISPLAY: If this account combines sub-accounts (e.g. Meezan or Habibmetro) */}
-                  {hasLinkedAccounts ? (
+                  {/* SPECIAL DISPLAY: If this account combines sub-accounts (e.g. Meezan, Habibmetro) or held pending funds (Cash) */}
+                  {showCombinedCard ? (
                     <div className="space-y-2 my-2">
-                      {/* Actual Physical Bank Balance */}
+                      {/* Actual Physical Balance */}
                       <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50/60 border border-emerald-200/80">
                         <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-0.5">
                           <span className="flex items-center gap-1">
                             <Landmark size={12} className="text-emerald-600" />
-                            <span>Actual in Bank</span>
+                            <span>{hasLinkedAccounts ? 'Actual in Bank' : 'Actual in Hand'}</span>
                           </span>
                           <span>Physical</span>
                         </div>
@@ -719,9 +733,19 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                             maximumFractionDigits: 2,
                           })}
                         </div>
-                        <p className="text-[10px] text-emerald-700/80 mt-0.5 truncate" title={`Includes ${wallet.name} + ${linkedWallets.map((lw) => lw.name).join(' + ')}`}>
-                          Includes {wallet.name} + {linkedWallets.map((lw) => lw.name).join(', ')}
-                        </p>
+                        {(() => {
+                          const includedNames = hasLinkedAccounts
+                            ? linkedWallets.map((lw) => lw.name).join(', ')
+                            : pendingHeldDetails.labels.join(', ');
+                          return (
+                            <p
+                              className="text-[10px] text-emerald-700/80 mt-0.5 truncate"
+                              title={`Includes ${wallet.name} + ${includedNames}`}
+                            >
+                              Includes {wallet.name} + {includedNames}
+                            </p>
+                          );
+                        })()}
                       </div>
 
                       {/* Ledger Share */}
