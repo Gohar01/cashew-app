@@ -104,15 +104,18 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     return map;
   }, [transactions]);
 
-  // Helper: sum any "Pending Rs <amount> from <WalletName>" in other wallets' monthlyNotes
+  // Helper: sum any "Pending Rs <amount> from <WalletName>" or "<amount> in <WalletName>" in other wallets' monthlyNotes
   const getPendingHeldInWallet = (wallet: Wallet): number => {
     const escapedName = wallet.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex = new RegExp(`Pending\\s+Rs\\s*([\\d,]+(?:\\.\\d+)?)\\s+from\\s+${escapedName}\\b`, 'i');
+    const regex = new RegExp(
+      `(?:Pending\\s+Rs\\s*([\\d,]+(?:\\.\\d+)?)\\s+from\\s+${escapedName}\\b|([\\d,]+(?:\\.\\d+)?)\\s+in\\s+${escapedName}\\b)`,
+      'i'
+    );
     return wallets.reduce((acc, w) => {
       if (!w.monthlyNote) return acc;
       const m = w.monthlyNote.match(regex);
       if (!m) return acc;
-      const val = parseFloat(m[1].replace(/,/g, ''));
+      const val = parseFloat((m[1] || m[2]).replace(/,/g, ''));
       return acc + (isNaN(val) ? 0 : val);
     }, 0);
   };
@@ -166,9 +169,9 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const pendingNoteTotal = isMeezan
       ? linked.reduce((acc, w) => {
           if (!w.monthlyNote) return acc;
-          const m = w.monthlyNote.match(/Pending\s+Rs\s*([\d,]+(?:\.\d+)?)/i);
+          const m = w.monthlyNote.match(/(?:Pending\s+Rs\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s+in\s+Cash)/i);
           if (!m) return acc;
-          const val = parseFloat(m[1].replace(/,/g, ''));
+          const val = parseFloat((m[1] || m[2]).replace(/,/g, ''));
           return acc + (isNaN(val) ? 0 : val);
         }, 0)
       : 0;
@@ -771,55 +774,17 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     </div>
                   ) : (
                     /* Standard Account */
-                    (() => {
-                      const pendingHeld = getPendingHeldInWallet(wallet);
-                      if (pendingHeld > 0) {
-                        return (
-                          <div className="space-y-1.5 my-2">
-                            <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50/60 border border-emerald-200/80">
-                              <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-0.5">
-                                <span>Actual in Hand</span>
-                                <span>+{currencySymbol}{pendingHeld.toLocaleString('en-US')} Pending</span>
-                              </div>
-                              <div className="text-lg font-black text-emerald-800 tracking-tight">
-                                {currencySymbol}
-                                {actualBalance.toLocaleString('en-US', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </div>
-                            </div>
-                            <div className="flex items-center justify-between text-xs px-1">
-                              <span className="text-slate-500 font-medium">Ledger Balance:</span>
-                              <span
-                                className={`font-black ${
-                                  isNegative ? 'text-rose-600' : 'text-slate-900'
-                                }`}
-                              >
-                                {currencySymbol}
-                                {wallet.balance.toLocaleString('en-US', {
-                                  minimumFractionDigits: 2,
-                                  maximumFractionDigits: 2,
-                                })}
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      }
-                      return (
-                        <div
-                          className={`text-xl font-black mb-2.5 ${
-                            isNegative ? 'text-rose-600' : 'text-slate-900'
-                          }`}
-                        >
-                          {currencySymbol}
-                          {wallet.balance.toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </div>
-                      );
-                    })()
+                    <div
+                      className={`text-xl font-black mb-2.5 ${
+                        actualBalance < 0 ? 'text-rose-600' : 'text-slate-900'
+                      }`}
+                    >
+                      {currencySymbol}
+                      {actualBalance.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </div>
                   )}
 
                   {/* Footer hint with transaction count */}
