@@ -135,8 +135,8 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const subTotal = linked.reduce((acc, w) => acc + w.balance, 0);
     const calculatedSum = Math.round((wallet.balance + subTotal) * 100) / 100;
 
-    // Exclude [Compensate Meezan] entries and the 4 unallocated Nov 2026 monthly share entries
-    // when computing Meezan's Actual Physical Balance.
+    // Exclude [Compensate Meezan] entries, the 4 unallocated Nov 2026 monthly share entries,
+    // and any "Pending Rs <amount>" reminder in a linked envelope's monthlyNote.
     const excludedNovShareIds = new Set([
       'tx-cashew-12',
       'tx-cashew-26',
@@ -148,12 +148,22 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
           .filter((t) => !t.deletedAt && excludedNovShareIds.has(t.id))
           .reduce((acc, t) => acc + t.amount, 0)
       : 0;
+    const pendingNoteTotal = isMeezan
+      ? linked.reduce((acc, w) => {
+          if (!w.monthlyNote) return acc;
+          const m = w.monthlyNote.match(/Pending\s+Rs\s*([\d,]+(?:\.\d+)?)/i);
+          if (!m) return acc;
+          const val = parseFloat(m[1].replace(/,/g, ''));
+          return acc + (isNaN(val) ? 0 : val);
+        }, 0)
+      : 0;
     const compensationTotal = isMeezan
       ? transactions
           .filter((t) => !t.deletedAt && isEnvelopeCompensationTx(t))
           .reduce((acc, t) => acc + t.amount, 0)
       : 0;
-    const totalAdjustment = Math.round((excludedShareTotal + compensationTotal) * 100) / 100;
+    const totalAdjustment =
+      Math.round((excludedShareTotal + pendingNoteTotal + compensationTotal) * 100) / 100;
     const actualBalance = Math.round((calculatedSum - totalAdjustment) * 100) / 100;
 
     return {
