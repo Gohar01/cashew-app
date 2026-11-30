@@ -104,6 +104,19 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     return map;
   }, [transactions]);
 
+  // Helper: sum any "Pending Rs <amount> from <WalletName>" in other wallets' monthlyNotes
+  const getPendingHeldInWallet = (wallet: Wallet): number => {
+    const escapedName = wallet.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`Pending\\s+Rs\\s*([\\d,]+(?:\\.\\d+)?)\\s+from\\s+${escapedName}\\b`, 'i');
+    return wallets.reduce((acc, w) => {
+      if (!w.monthlyNote) return acc;
+      const m = w.monthlyNote.match(regex);
+      if (!m) return acc;
+      const val = parseFloat(m[1].replace(/,/g, ''));
+      return acc + (isNaN(val) ? 0 : val);
+    }, 0);
+  };
+
   // Helper: compute actual combined physical balance for a wallet
   const getActualPhysicalBalance = (
     wallet: Wallet
@@ -121,10 +134,12 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
 
     if (linkedIds.length === 0) {
       const reconciled = wallet.reconciledBalance;
+      const pendingHeld = getPendingHeldInWallet(wallet);
+      const baseBal = reconciled ?? wallet.balance;
       return {
-        actualBalance: reconciled ?? wallet.balance,
+        actualBalance: Math.round((baseBal + pendingHeld) * 100) / 100,
         calculatedSum: wallet.balance,
-        discrepancy: 0,
+        discrepancy: pendingHeld,
         linkedWallets: [],
       };
     }
@@ -756,17 +771,55 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     </div>
                   ) : (
                     /* Standard Account */
-                    <div
-                      className={`text-xl font-black mb-2.5 ${
-                        isNegative ? 'text-rose-600' : 'text-slate-900'
-                      }`}
-                    >
-                      {currencySymbol}
-                      {wallet.balance.toLocaleString('en-US', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </div>
+                    (() => {
+                      const pendingHeld = getPendingHeldInWallet(wallet);
+                      if (pendingHeld > 0) {
+                        return (
+                          <div className="space-y-1.5 my-2">
+                            <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50/60 border border-emerald-200/80">
+                              <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-0.5">
+                                <span>Actual in Hand</span>
+                                <span>+{currencySymbol}{pendingHeld.toLocaleString('en-US')} Pending</span>
+                              </div>
+                              <div className="text-lg font-black text-emerald-800 tracking-tight">
+                                {currencySymbol}
+                                {actualBalance.toLocaleString('en-US', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between text-xs px-1">
+                              <span className="text-slate-500 font-medium">Ledger Balance:</span>
+                              <span
+                                className={`font-black ${
+                                  isNegative ? 'text-rose-600' : 'text-slate-900'
+                                }`}
+                              >
+                                {currencySymbol}
+                                {wallet.balance.toLocaleString('en-US', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div
+                          className={`text-xl font-black mb-2.5 ${
+                            isNegative ? 'text-rose-600' : 'text-slate-900'
+                          }`}
+                        >
+                          {currencySymbol}
+                          {wallet.balance.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
+                      );
+                    })()
                   )}
 
                   {/* Footer hint with transaction count */}
@@ -838,17 +891,28 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                           })}
                         </span>
                       ) : (
-                        <span
-                          className={`text-xs sm:text-sm font-black ${
-                            activeDetailWallet.balance < 0 ? 'text-rose-600' : 'text-slate-900'
-                          }`}
-                        >
-                          Balance: {currencySymbol}
-                          {activeDetailWallet.balance.toLocaleString('en-US', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </span>
+                        <>
+                          {getPendingHeldInWallet(activeDetailWallet) > 0 && (
+                            <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
+                              Actual in Hand: {currencySymbol}
+                              {getActualPhysicalBalance(activeDetailWallet).actualBalance.toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          )}
+                          <span
+                            className={`text-xs sm:text-sm font-black ${
+                              activeDetailWallet.balance < 0 ? 'text-rose-600' : 'text-slate-900'
+                            }`}
+                          >
+                            Balance: {currencySymbol}
+                            {activeDetailWallet.balance.toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
