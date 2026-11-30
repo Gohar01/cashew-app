@@ -134,10 +134,24 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     const subTotal = linked.reduce((acc, w) => acc + w.balance, 0);
     const calculatedSum = Math.round((wallet.balance + subTotal) * 100) / 100;
 
+    // For Meezan, subtract each envelope's below-line amount (e.g. "Rs 2,000 to MCF")
+    // when computing Meezan's Actual Physical Balance.
+    const getEnvelopeDeduction = (w: Wallet) => {
+      if (!w.monthlyNote) return 0;
+      const m = w.monthlyNote.match(/^Rs\s*([\d,]+(?:\.\d+)?)\s+to\s+/i);
+      if (!m) return 0;
+      const val = parseFloat(m[1].replace(/,/g, ''));
+      return isNaN(val) ? 0 : val;
+    };
+    const pendingTransfers = isMeezan
+      ? linked.reduce((acc, w) => acc + getEnvelopeDeduction(w), 0)
+      : 0;
+    const actualBalance = Math.round((calculatedSum - pendingTransfers) * 100) / 100;
+
     return {
-      actualBalance: calculatedSum,
+      actualBalance,
       calculatedSum,
-      discrepancy: 0,
+      discrepancy: pendingTransfers,
       linkedWallets: linked,
     };
   };
@@ -1258,9 +1272,9 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     <div className="flex items-start sm:items-center gap-2">
                       <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
                       <div className="text-amber-900 leading-snug">
-                        <span className="font-extrabold">Bank Statement Reconciliation:</span>{' '}
+                        <span className="font-extrabold">Pending Mutual Fund Transfers:</span>{' '}
                         <span>
-                          Calculated sum across all {linkedWallets.length + 1} envelopes is{' '}
+                          Combined sum across all {linkedWallets.length + 1} envelopes is{' '}
                           <strong>
                             {currencySymbol}
                             {calculatedSum.toLocaleString('en-US', {
@@ -1268,7 +1282,12 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               maximumFractionDigits: 2,
                             })}
                           </strong>
-                          . Reconciled to physical bank balance of{' '}
+                          . After subtracting envelope transfer notes ({currencySymbol}
+                          {discrepancy.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                          ), Meezan Actual is{' '}
                           <strong className="text-emerald-800">
                             {currencySymbol}
                             {actualBalance.toLocaleString('en-US', {
