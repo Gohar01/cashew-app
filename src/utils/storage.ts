@@ -14,6 +14,7 @@ const STORAGE_KEYS = {
   BUDGETS: 'cashew_budgets_v11',
   SETTINGS: 'cashew_settings_v11',
   TRASH: 'cashew_trash_v11',
+  WALLET_ORDER: 'cashew_wallet_order_v1',
 };
 
 export function loadStoredData<T>(key: string, fallback: T): T {
@@ -61,7 +62,7 @@ export const Storage = {
     const rawWallets = loadStoredData<Wallet[]>(STORAGE_KEYS.WALLETS, DEFAULT_WALLETS);
     const defMap = new Map(DEFAULT_WALLETS.map((w) => [w.id, w]));
 
-    return rawWallets.map((w) => {
+    const hydrated = rawWallets.map((w) => {
       const def = defMap.get(w.id);
       let updated = { ...w };
 
@@ -88,6 +89,7 @@ export const Storage = {
 
       return updated;
     });
+    return Storage.applyWalletOrder(hydrated);
   },
   saveWallets: (wals: Wallet[]) => saveStoredData(STORAGE_KEYS.WALLETS, wals),
 
@@ -103,6 +105,22 @@ export const Storage = {
   getTrashTransactions: () => loadStoredData<Transaction[]>(STORAGE_KEYS.TRASH, []),
   saveTrashTransactions: (txs: Transaction[]) => saveStoredData(STORAGE_KEYS.TRASH, txs),
 
+  getWalletOrder: () => loadStoredData<string[]>(STORAGE_KEYS.WALLET_ORDER, []),
+  saveWalletOrder: (order: string[]) => saveStoredData(STORAGE_KEYS.WALLET_ORDER, order),
+  applyWalletOrder: (wallets: Wallet[]): Wallet[] => {
+    const order = loadStoredData<string[]>(STORAGE_KEYS.WALLET_ORDER, []);
+    if (order.length === 0) return wallets;
+    const rank = new Map(order.map((id, idx) => [id, idx]));
+    return [...wallets].sort((a, b) => {
+      const ra = rank.get(a.id);
+      const rb = rank.get(b.id);
+      if (ra !== undefined && rb !== undefined) return ra - rb;
+      if (ra !== undefined) return -1;
+      if (rb !== undefined) return 1;
+      return 0;
+    });
+  },
+
   resetAll: () => {
     localStorage.removeItem(STORAGE_KEYS.CATEGORIES);
     localStorage.removeItem(STORAGE_KEYS.WALLETS);
@@ -110,5 +128,6 @@ export const Storage = {
     localStorage.removeItem(STORAGE_KEYS.BUDGETS);
     localStorage.removeItem(STORAGE_KEYS.SETTINGS);
     localStorage.removeItem(STORAGE_KEYS.TRASH);
+    localStorage.removeItem(STORAGE_KEYS.WALLET_ORDER);
   },
 };

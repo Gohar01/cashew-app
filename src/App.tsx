@@ -131,7 +131,7 @@ export function App() {
 
         if (cloudData) {
           if (cloudData.wallets.length > 0 && Date.now() - localWalletMutationRef.current > 5000) {
-            setWallets(cloudData.wallets);
+            setWallets(Storage.applyWalletOrder(cloudData.wallets));
           }
           if (cloudData.categories.length > 0) setCategories(cloudData.categories);
           if (cloudData.budgets.length > 0) setBudgets(cloudData.budgets);
@@ -581,8 +581,17 @@ export function App() {
               categories={categories}
               currencySymbol={settings.currencySymbol}
               onOpenAddWallet={() => setIsWalletModalOpen(true)}
-              onDeleteWallet={(id) => setWallets((prev) => prev.filter((w) => w.id !== id))}
-              onReorderWallets={setWallets}
+              onDeleteWallet={(id) => {
+                setWallets((prev) => {
+                  const next = prev.filter((w) => w.id !== id);
+                  Storage.saveWalletOrder(next.map((w) => w.id));
+                  return next;
+                });
+              }}
+              onReorderWallets={(reordered) => {
+                Storage.saveWalletOrder(reordered.map((w) => w.id));
+                setWallets(reordered);
+              }}
               onEditTransaction={(tx) => {
                 setEditingTransaction(tx);
                 setIsTxModalOpen(true);

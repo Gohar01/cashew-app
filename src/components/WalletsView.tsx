@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
-import { formatTransactionTime, formatTransactionDate } from '../utils/date';
+import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
 import { isBorrowedExpenseTx } from '../utils/debt';
 
 interface WalletsViewProps {
@@ -211,7 +211,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
 
     return transactions
       .filter((t) => allowedWalletIds.has(t.walletId) || (t.toWalletId && allowedWalletIds.has(t.toWalletId)))
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort(compareTransactionsDesc);
   }, [transactions, selectedWalletId, includeLinkedSubAccounts, activeDetailWallet, activeLinkedWallets]);
 
   // Filtered transactions in the ledger modal

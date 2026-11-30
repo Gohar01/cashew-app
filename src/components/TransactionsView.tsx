@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Transaction, Category, Wallet, TransactionType } from '../types';
 import { CategoryIcon } from './CategoryIcon';
-import { formatTransactionTime, formatTransactionDate } from '../utils/date';
+import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
 import { isDebtSettlementTx, isDebtAccount, isBorrowedExpenseTx } from '../utils/debt';
 
 interface TransactionsViewProps {
@@ -78,7 +78,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
         return true;
       })
-      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+      .sort(compareTransactionsDesc);
   }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, categoryMap]);
 
   // Slice for high-performance rendering of thousands of records

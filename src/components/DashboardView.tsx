@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { Transaction, Category, Wallet, Budget, ActiveTab } from '../types';
 import { CategoryIcon } from './CategoryIcon';
-import { formatTransactionTime, formatTransactionDate } from '../utils/date';
+import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
 import { isDebtSettlementTx, isDebtAccount } from '../utils/debt';
 
 interface DashboardViewProps {
@@ -71,7 +71,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   // Recent 5 transactions
   const recentTransactions = [...transactions]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+    .sort(compareTransactionsDesc)
     .slice(0, 5);
 
   return (
