@@ -939,7 +939,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     }`}
                   >
                     <Landmark size={14} />
-                    <span>8 Envelopes & Reconciliation ({getActualPhysicalBalance(activeDetailWallet).linkedWallets.length + 1})</span>
+                    <span>{getActualPhysicalBalance(activeDetailWallet).linkedWallets.length + 1} Envelopes & Reconciliation</span>
                   </button>
                 </div>
               )}
