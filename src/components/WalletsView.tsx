@@ -28,7 +28,7 @@ import {
 import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
-import { isBorrowedExpenseTx, isEnvelopeCompensationTx } from '../utils/debt';
+import { isBorrowedExpenseTx, isEnvelopeCompensationTx, getArchivedZeroWalletIds } from '../utils/debt';
 import { matchesTransactionSearch } from '../utils/search';
 
 interface WalletsViewProps {
@@ -322,9 +322,18 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     };
   };
 
+  const archivedWalletIds = useMemo(
+    () => getArchivedZeroWalletIds(wallets, transactions),
+    [wallets, transactions]
+  );
+
   // Filtered wallets list for main Accounts Tab based on search & category filter
   const filteredWallets = useMemo(() => {
     return wallets.filter((wallet) => {
+      if (archivedWalletIds.has(wallet.id)) {
+        return false;
+      }
+
       // Type filter
       if (accountTypeFilter !== 'all' && wallet.type !== accountTypeFilter) {
         return false;

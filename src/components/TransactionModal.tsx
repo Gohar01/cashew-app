@@ -7,6 +7,7 @@ import {
   getDebtTransferType,
   MEEZAN_COMPENSABLE_ENVELOPES,
   isEnvelopeCompensationTx,
+  getArchivedZeroWalletIds,
 } from '../utils/debt';
 import { SearchableSelect, SearchableSelectOption } from './SearchableSelect';
 
@@ -110,18 +111,30 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     }));
   }, [filteredCategories]);
 
+  const archivedWalletIds = useMemo(
+    () => getArchivedZeroWalletIds(wallets, transactions),
+    [wallets, transactions]
+  );
+
   const walletOptions = useMemo<SearchableSelectOption[]>(() => {
-    return wallets.map((w) => ({
-      value: w.id,
-      label: w.name,
-      subLabel: `${currencySymbol}${w.balance.toLocaleString('en-US', {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 0,
-      })}`,
-      icon: w.icon || 'Wallet',
-      color: w.color,
-    }));
-  }, [wallets, currencySymbol]);
+    return wallets
+      .filter(
+        (w) =>
+          !archivedWalletIds.has(w.id) ||
+          editingTransaction?.walletId === w.id ||
+          editingTransaction?.toWalletId === w.id
+      )
+      .map((w) => ({
+        value: w.id,
+        label: w.name,
+        subLabel: `${currencySymbol}${w.balance.toLocaleString('en-US', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: 0,
+        })}`,
+        icon: w.icon || 'Wallet',
+        color: w.color,
+      }));
+  }, [wallets, currencySymbol, archivedWalletIds, editingTransaction]);
 
   const toWalletOptions = useMemo<SearchableSelectOption[]>(() => {
     return walletOptions.map((opt) => ({

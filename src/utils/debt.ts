@@ -215,3 +215,41 @@ export function getTxBalanceDelta(
 
   return 0;
 }
+
+/**
+ * Returns the set of wallet IDs that have a zero balance and have not had any
+ * non-deleted transaction in the last 6 months (preserving historical transactions).
+ * Excludes Zakat tracker and linked parent bank accounts.
+ */
+export function getArchivedZeroWalletIds(
+  wallets: Wallet[],
+  transactions: Transaction[],
+  monthsInactive = 6
+): Set<string> {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - monthsInactive);
+  const cutoffStr = cutoff.toISOString().split('T')[0];
+
+  const lastDateByWallet = new Map<string, string>();
+  for (const t of transactions) {
+    if (t.deletedAt || !t.date) continue;
+    const prev1 = lastDateByWallet.get(t.walletId);
+    if (!prev1 || t.date > prev1) lastDateByWallet.set(t.walletId, t.date);
+    if (t.toWalletId) {
+      const prev2 = lastDateByWallet.get(t.toWalletId);
+      if (!prev2 || t.date > prev2) lastDateByWallet.set(t.toWalletId, t.date);
+    }
+  }
+
+  const archived = new Set<string>();
+  for (const w of wallets) {
+    if (w.id === 'wal-zakat' || w.name.trim().toLowerCase() === 'zakat') continue;
+    if (w.linkedAccountIds && w.linkedAccountIds.length > 0) continue;
+    if (Math.abs(w.balance) >= 0.01) continue;
+    const lastDate = lastDateByWallet.get(w.id);
+    if (!lastDate || lastDate < cutoffStr) {
+      archived.add(w.id);
+    }
+  }
+  return archived;
+}
