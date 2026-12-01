@@ -171,6 +171,82 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     return { isNayaPay: true, actualBalance, shouldBeBalance, toBeReturned };
   };
 
+  // Helper: for Zakat wallet, track Zakat Payable (217,842) minus all Zakat transactions from 2025-07-16 (25-26 start)
+  const getZakatInfo = (
+    wallet: Wallet
+  ): {
+    isZakat: boolean;
+    payable: number;
+    paid: number;
+    remaining: number;
+    entries: Array<{ tx: Transaction; zakatAmount: number }>;
+  } => {
+    const isZakat = wallet.id === 'wal-zakat' || wallet.name.trim().toLowerCase() === 'zakat';
+    if (!isZakat) {
+      return { isZakat: false, payable: 0, paid: 0, remaining: 0, entries: [] };
+    }
+
+    let payable = 217842;
+    if (wallet.monthlyNote) {
+      const m = wallet.monthlyNote.match(/Payable:\s*Rs\s*([\d,]+(?:\.\d+)?)/i);
+      if (m) {
+        const parsed = parseFloat(m[1].replace(/,/g, ''));
+        if (!isNaN(parsed)) payable = parsed;
+      }
+    }
+
+    const entries: Array<{ tx: Transaction; zakatAmount: number }> = [];
+    let paid = 0;
+
+    for (const t of transactions) {
+      if (t.deletedAt || t.type !== 'expense') continue;
+      if ((t.date || '') < '2025-07-16') continue;
+
+      const titleLower = (t.title || '').toLowerCase();
+      const note = t.note || '';
+
+      // Exclude Mom's Zakat
+      if (titleLower.includes('mom zakat')) continue;
+
+      // Special split entry on 2025-07-16: "Zakat Start 25-26 -> 5000"
+      const startMatch = note.match(/Zakat\s+Start\s+25-26\s*->\s*([\d,]+(?:\.\d+)?)/i);
+      if (startMatch) {
+        const amt = parseFloat(startMatch[1].replace(/,/g, ''));
+        if (!isNaN(amt) && amt > 0) {
+          paid += amt;
+          entries.push({ tx: t, zakatAmount: amt });
+        }
+        continue;
+      }
+
+      // Direct Zakat transaction by title
+      if (titleLower.includes('zakat')) {
+        paid += t.amount;
+        entries.push({ tx: t, zakatAmount: t.amount });
+        continue;
+      }
+
+      // Miscellaneous Expenses with Zakat line item(s) in note
+      if (titleLower.includes('miscellaneous') && /zakat/i.test(note)) {
+        let miscZakatSum = 0;
+        const lineRegex = /^(?!.*mom\s+zakat).*zakat[^->\r\n]*->\s*([\d,]+(?:\.\d+)?)/gim;
+        let match: RegExpExecArray | null;
+        while ((match = lineRegex.exec(note)) !== null) {
+          const val = parseFloat(match[1].replace(/,/g, ''));
+          if (!isNaN(val) && val > 0) miscZakatSum += val;
+        }
+        if (miscZakatSum > 0) {
+          paid += miscZakatSum;
+          entries.push({ tx: t, zakatAmount: miscZakatSum });
+        }
+      }
+    }
+
+    paid = Math.round(paid * 100) / 100;
+    const remaining = Math.round((payable - paid) * 100) / 100;
+    return { isZakat: true, payable, paid, remaining, entries };
+  };
+
   // Helper: compute actual combined physical balance for a wallet
   const getActualPhysicalBalance = (
     wallet: Wallet
@@ -298,6 +374,13 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
   // Transactions against active detail wallet (with optional sub-accounts like Dad, Extra, MCF, MIACF, etc.)
   const walletTransactions = useMemo(() => {
     if (!selectedWalletId || !activeDetailWallet) return [];
+
+    const zakatInfo = getZakatInfo(activeDetailWallet);
+    if (zakatInfo.isZakat) {
+      return zakatInfo.entries
+        .map((e) => ({ ...e.tx, amount: e.zakatAmount }))
+        .sort(compareTransactionsDesc);
+    }
 
     const allowedWalletIds = new Set<string>([selectedWalletId]);
     if (includeLinkedSubAccounts) {
@@ -626,7 +709,8 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
             const originalIndex = wallets.findIndex((w) => w.id === wallet.id);
             const isBeingDragged = draggedIndex === originalIndex;
             const isDropTarget = dragOverIndex === originalIndex && draggedIndex !== originalIndex;
-            const txCount = walletTxCountMap.get(wallet.id) || 0;
+            const zakatInfo = getZakatInfo(wallet);
+            const txCount = zakatInfo.isZakat ? zakatInfo.entries.length : walletTxCountMap.get(wallet.id) || 0;
 
             // Check if this wallet has linked sub-accounts (e.g. Meezan, Habibmetro) or held pending funds (e.g. Cash)
             const { actualBalance, linkedWallets } = getActualPhysicalBalance(wallet);
@@ -690,6 +774,15 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                       >
                         <Layers size={11} />
                         <span>Business</span>
+                      </span>
+                    )}
+                    {zakatInfo.isZakat && (
+                      <span
+                        className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 flex items-center gap-1"
+                        title="Tracks Zakat Payable minus Zakat payments from 25-26"
+                      >
+                        <Layers size={11} />
+                        <span>Zakat Tracker</span>
                       </span>
                     )}
                   </div>
@@ -891,6 +984,42 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                         </span>
                       </div>
                     </div>
+                  ) : zakatInfo.isZakat ? (
+                    /* Zakat Wallet: Zakat Payable vs Remaining Payable */
+                    <div className="space-y-2 my-2">
+                      <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50/60 border border-emerald-200/80">
+                        <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-0.5">
+                          <span className="flex items-center gap-1">
+                            <WalletIcon size={12} className="text-emerald-600" />
+                            <span>Remaining Payable</span>
+                          </span>
+                          <span className="text-teal-700">
+                            Paid: {currencySymbol}{zakatInfo.paid.toLocaleString('en-US')}
+                          </span>
+                        </div>
+                        <div className="text-lg font-black text-emerald-800 tracking-tight">
+                          {currencySymbol}
+                          {zakatInfo.remaining.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
+                        <p className="text-[10px] text-emerald-700/80 mt-0.5 truncate">
+                          From 25-26 · {zakatInfo.entries.length} Zakat entries
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs px-1">
+                        <span className="text-slate-500 font-medium">Zakat Payable:</span>
+                        <span className="font-black text-slate-900">
+                          {currencySymbol}
+                          {zakatInfo.payable.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    </div>
                   ) : (
                     /* Standard Account */
                     <div
@@ -974,6 +1103,23 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                             maximumFractionDigits: 2,
                           })}
                         </span>
+                      ) : getZakatInfo(activeDetailWallet).isZakat ? (
+                        <>
+                          <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
+                            Remaining: {currencySymbol}
+                            {getZakatInfo(activeDetailWallet).remaining.toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                          <span className="text-xs sm:text-sm font-black text-slate-900">
+                            Payable: {currencySymbol}
+                            {getZakatInfo(activeDetailWallet).payable.toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </span>
+                        </>
                       ) : (
                         <>
                           {getPendingHeldInWallet(activeDetailWallet) > 0 && (
