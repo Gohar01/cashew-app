@@ -128,6 +128,49 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
 
   const getPendingHeldInWallet = (wallet: Wallet): number => getPendingHeldDetails(wallet).total;
 
+  // Helper: for NayaPay, compute "Should Be" business balance (non-return inflows minus Work/Business expenses)
+  // vs Actual balance (wallet.balance), and the unreturned non-business amount.
+  const getNayaPayBalanceInfo = (
+    wallet: Wallet
+  ): { isNayaPay: boolean; actualBalance: number; shouldBeBalance: number; toBeReturned: number } => {
+    const isNayaPay = wallet.id === 'wal-nayapay' || wallet.name.toLowerCase().includes('nayapay');
+    if (!isNayaPay) {
+      return { isNayaPay: false, actualBalance: wallet.balance, shouldBeBalance: wallet.balance, toBeReturned: 0 };
+    }
+
+    const isBusinessCategory = (catId: string) => {
+      const catName = (categoryMap.get(catId)?.name || '').trim().toLowerCase();
+      return catName === 'work' || catName === 'business';
+    };
+
+    let businessBalance = 0;
+    for (const t of transactions) {
+      if (t.deletedAt) continue;
+      const amt = t.amount;
+      const involvesNayaPay = t.walletId === wallet.id || t.toWalletId === wallet.id;
+      if (!involvesNayaPay) continue;
+
+      if (t.type === 'transfer' && t.toWalletId) {
+        if (t.toWalletId === wallet.id && !/return/i.test(t.title)) {
+          businessBalance += amt;
+        }
+      } else if (t.walletId === wallet.id) {
+        if (t.type === 'income') {
+          if (!/return/i.test(t.title)) {
+            businessBalance += amt;
+          }
+        } else if (t.type === 'expense' && isBusinessCategory(t.categoryId)) {
+          businessBalance -= amt;
+        }
+      }
+    }
+
+    const shouldBeBalance = Math.round(businessBalance * 100) / 100;
+    const actualBalance = Math.round(wallet.balance * 100) / 100;
+    const toBeReturned = Math.round((shouldBeBalance - actualBalance) * 100) / 100;
+    return { isNayaPay: true, actualBalance, shouldBeBalance, toBeReturned };
+  };
+
   // Helper: compute actual combined physical balance for a wallet
   const getActualPhysicalBalance = (
     wallet: Wallet
@@ -590,6 +633,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
             const hasLinkedAccounts = linkedWallets.length > 0;
             const pendingHeldDetails = !hasLinkedAccounts ? getPendingHeldDetails(wallet) : { total: 0, labels: [] };
             const showCombinedCard = hasLinkedAccounts || pendingHeldDetails.total > 0;
+            const nayaPayInfo = getNayaPayBalanceInfo(wallet);
 
             // Check if this wallet is a sub-account of a parent (e.g. Dad, Extra, MCF, MIACF, MFPF, etc.)
             const parentWallet = wallet.parentWalletId ? walletMap.get(wallet.parentWalletId) : null;
@@ -637,6 +681,15 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                       >
                         <Layers size={11} />
                         <span>{hasLinkedAccounts ? 'Bank Combined' : 'Cash Combined'}</span>
+                      </span>
+                    )}
+                    {nayaPayInfo.isNayaPay && (
+                      <span
+                        className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 flex items-center gap-1"
+                        title="Tracks Actual balance vs Business Should-Be balance"
+                      >
+                        <Layers size={11} />
+                        <span>Business</span>
                       </span>
                     )}
                   </div>
@@ -796,6 +849,48 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                         )}
                       </div>
                     </div>
+                  ) : nayaPayInfo.isNayaPay ? (
+                    /* NayaPay: Actual vs Should-Be (Business-only) Balance */
+                    <div className="space-y-2 my-2">
+                      <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50/60 border border-emerald-200/80">
+                        <div className="flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 mb-0.5">
+                          <span className="flex items-center gap-1">
+                            <CreditCard size={12} className="text-emerald-600" />
+                            <span>Should Be</span>
+                          </span>
+                          {nayaPayInfo.toBeReturned > 0 && (
+                            <span className="text-amber-700">
+                              +{currencySymbol}{nayaPayInfo.toBeReturned.toLocaleString('en-US')} to return
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-lg font-black text-emerald-800 tracking-tight">
+                          {currencySymbol}
+                          {nayaPayInfo.shouldBeBalance.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </div>
+                        <p className="text-[10px] text-emerald-700/80 mt-0.5 truncate">
+                          Work &amp; Business expenses only
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between text-xs px-1">
+                        <span className="text-slate-500 font-medium">Actual Amount:</span>
+                        <span
+                          className={`font-black ${
+                            nayaPayInfo.actualBalance < 0 ? 'text-rose-600' : 'text-slate-900'
+                          }`}
+                        >
+                          {currencySymbol}
+                          {nayaPayInfo.actualBalance.toLocaleString('en-US', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    </div>
                   ) : (
                     /* Standard Account */
                     <div
@@ -890,12 +985,22 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               })}
                             </span>
                           )}
+                          {getNayaPayBalanceInfo(activeDetailWallet).isNayaPay && (
+                            <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
+                              Should Be: {currencySymbol}
+                              {getNayaPayBalanceInfo(activeDetailWallet).shouldBeBalance.toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </span>
+                          )}
                           <span
                             className={`text-xs sm:text-sm font-black ${
                               activeDetailWallet.balance < 0 ? 'text-rose-600' : 'text-slate-900'
                             }`}
                           >
-                            Balance: {currencySymbol}
+                            {getNayaPayBalanceInfo(activeDetailWallet).isNayaPay ? 'Actual: ' : 'Balance: '}
+                            {currencySymbol}
                             {activeDetailWallet.balance.toLocaleString('en-US', {
                               minimumFractionDigits: 2,
                               maximumFractionDigits: 2,
