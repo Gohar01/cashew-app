@@ -117,23 +117,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   );
 
   const walletOptions = useMemo<SearchableSelectOption[]>(() => {
-    return wallets
-      .filter(
-        (w) =>
-          !archivedWalletIds.has(w.id) ||
-          editingTransaction?.walletId === w.id ||
-          editingTransaction?.toWalletId === w.id
-      )
-      .map((w) => ({
+    return wallets.map((w) => {
+      const isArchived = archivedWalletIds.has(w.id);
+      const isEditedWallet =
+        editingTransaction?.walletId === w.id || editingTransaction?.toWalletId === w.id;
+      return {
         value: w.id,
         label: w.name,
-        subLabel: `${currencySymbol}${w.balance.toLocaleString('en-US', {
-          minimumFractionDigits: 0,
-          maximumFractionDigits: 0,
-        })}`,
+        subLabel: isArchived
+          ? `Archived · ${currencySymbol}0`
+          : `${currencySymbol}${w.balance.toLocaleString('en-US', {
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
+            })}`,
         icon: w.icon || 'Wallet',
         color: w.color,
-      }));
+        hiddenUntilSearch: isArchived && !isEditedWallet,
+      };
+    });
   }, [wallets, currencySymbol, archivedWalletIds, editingTransaction]);
 
   const toWalletOptions = useMemo<SearchableSelectOption[]>(() => {

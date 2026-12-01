@@ -9,6 +9,7 @@ export interface SearchableSelectOption {
   icon?: string;
   color?: string;
   disabled?: boolean;
+  hiddenUntilSearch?: boolean;
 }
 
 interface SearchableSelectProps {
@@ -43,14 +44,16 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
 
   // Filter options based on search query
   const filteredOptions = useMemo(() => {
-    if (!searchQuery.trim()) return options;
+    if (!searchQuery.trim()) {
+      return options.filter((opt) => !opt.hiddenUntilSearch || opt.value === value);
+    }
     const q = searchQuery.toLowerCase().trim();
     return options.filter((opt) => {
       const labelMatch = opt.label.toLowerCase().includes(q);
       const subLabelMatch = opt.subLabel ? opt.subLabel.toLowerCase().includes(q) : false;
       return labelMatch || subLabelMatch;
     });
-  }, [options, searchQuery]);
+  }, [options, searchQuery, value]);
 
   // Auto-focus search input when opening
   useEffect(() => {
