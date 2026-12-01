@@ -11,6 +11,7 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Check,
   X,
   Search,
@@ -73,6 +74,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | null>(null);
+  const [showZeroWallets, setShowZeroWallets] = useState(false);
 
   // Selected Wallet for Ledger / Statement View
   const [selectedWalletId, setSelectedWalletId] = useState<string | null>(null);
@@ -702,9 +704,18 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
             Show All Accounts
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filteredWallets.map((wallet) => {
+      ) : (() => {
+        const isZeroWallet = (w: Wallet) => {
+          if (getZakatInfo(w).isZakat) return false;
+          if (w.linkedAccountIds && w.linkedAccountIds.length > 0) return false;
+          const { actualBalance } = getActualPhysicalBalance(w);
+          return Math.abs(w.balance) < 0.01 && Math.abs(actualBalance) < 0.01;
+        };
+        const activeWallets = filteredWallets.filter((w) => !isZeroWallet(w));
+        const zeroBalanceWallets = filteredWallets.filter((w) => isZeroWallet(w));
+        const isZeroExpanded = showZeroWallets || accountSearch.trim().length > 0;
+
+        const renderWalletCard = (wallet: Wallet) => {
             const Icon = WALLET_ICONS[wallet.type] || WalletIcon;
             const isNegative = wallet.balance < 0;
             const originalIndex = wallets.findIndex((w) => w.id === wallet.id);
@@ -1049,9 +1060,48 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                 </div>
               </div>
             );
-          })}
-        </div>
-      )}
+        };
+
+        return (
+          <div className="space-y-6">
+            {activeWallets.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {activeWallets.map(renderWalletCard)}
+              </div>
+            )}
+
+            {zeroBalanceWallets.length > 0 && (
+              <div className="border border-slate-200/80 rounded-2xl bg-slate-50/70 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowZeroWallets((prev) => !prev)}
+                  className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    {isZeroExpanded ? (
+                      <ChevronDown size={16} className="text-slate-500" />
+                    ) : (
+                      <ChevronRight size={16} className="text-slate-500" />
+                    )}
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                      Settled / Zero Balance ({zeroBalanceWallets.length})
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-slate-400">
+                    {isZeroExpanded ? 'Hide' : 'Show'}
+                  </span>
+                </button>
+
+                {isZeroExpanded && (
+                  <div className="p-4 pt-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                    {zeroBalanceWallets.map(renderWalletCard)}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* ACCOUNT TRANSACTIONS DETAIL MODAL / STATEMENT                            */}
