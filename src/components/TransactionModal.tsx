@@ -18,6 +18,7 @@ interface TransactionModalProps {
   defaultWalletId?: string;
   categories: Category[];
   wallets: Wallet[];
+  transactions?: Transaction[];
   currencySymbol: string;
 }
 
@@ -29,10 +30,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   defaultWalletId,
   categories,
   wallets,
+  transactions = [],
   currencySymbol,
 }) => {
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState('');
+  const [showTitleSuggestions, setShowTitleSuggestions] = useState(false);
+  const [highlightedSuggestionIdx, setHighlightedSuggestionIdx] = useState(-1);
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [walletId, setWalletId] = useState('');
@@ -125,6 +129,56 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       disabled: opt.value === walletId,
     }));
   }, [walletOptions, walletId]);
+
+  const uniqueTitleEntries = useMemo(() => {
+    const map = new Map<string, { title: string; count: number; types: Set<TransactionType>; lastDate: string }>();
+    for (const t of transactions) {
+      if (t.deletedAt) continue;
+      const raw = (t.title || '').trim();
+      if (!raw) continue;
+      const key = raw.toLowerCase();
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        existing.types.add(t.type);
+        if ((t.date || '') >= existing.lastDate) {
+          existing.title = raw;
+          existing.lastDate = t.date || '';
+        }
+      } else {
+        map.set(key, {
+          title: raw,
+          count: 1,
+          types: new Set([t.type]),
+          lastDate: t.date || '',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [transactions]);
+
+  const titleSuggestions = useMemo(() => {
+    const q = title.trim().toLowerCase();
+    if (!q) return [];
+    const words = q.split(/\s+/).filter(Boolean);
+    return uniqueTitleEntries
+      .filter((entry) => {
+        const lower = entry.title.toLowerCase();
+        if (lower === q) return false;
+        return words.every((w) => lower.includes(w));
+      })
+      .sort((a, b) => {
+        const aSameType = a.types.has(type) ? 1 : 0;
+        const bSameType = b.types.has(type) ? 1 : 0;
+        if (aSameType !== bSameType) return bSameType - aSameType;
+        const aStarts = a.title.toLowerCase().startsWith(q) ? 1 : 0;
+        const bStarts = b.title.toLowerCase().startsWith(q) ? 1 : 0;
+        if (aStarts !== bStarts) return bStarts - aStarts;
+        if (a.count !== b.count) return b.count - a.count;
+        return b.lastDate.localeCompare(a.lastDate);
+      })
+      .slice(0, 8);
+  }, [uniqueTitleEntries, title, type]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -480,7 +534,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           {/* Title Input */}
-          <div>
+          <div className="relative">
             <div className="flex items-center justify-between mb-1.5">
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Title / Description
@@ -499,9 +553,63 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   : "e.g. Trader Joe's, Gas, Salary"
               }
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onFocus={() => setShowTitleSuggestions(true)}
+              onBlur={() => setTimeout(() => setShowTitleSuggestions(false), 120)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setShowTitleSuggestions(true);
+                setHighlightedSuggestionIdx(-1);
+              }}
+              onKeyDown={(e) => {
+                if (!showTitleSuggestions || titleSuggestions.length === 0) return;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setHighlightedSuggestionIdx((prev) => (prev + 1) % titleSuggestions.length);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setHighlightedSuggestionIdx((prev) => (prev <= 0 ? titleSuggestions.length - 1 : prev - 1));
+                } else if (e.key === 'Enter' && highlightedSuggestionIdx >= 0) {
+                  e.preventDefault();
+                  setTitle(titleSuggestions[highlightedSuggestionIdx].title);
+                  setShowTitleSuggestions(false);
+                  setHighlightedSuggestionIdx(-1);
+                } else if (e.key === 'Escape') {
+                  setShowTitleSuggestions(false);
+                  setHighlightedSuggestionIdx(-1);
+                }
+              }}
               className="w-full text-sm font-semibold px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+              autoComplete="off"
             />
+
+            {showTitleSuggestions && titleSuggestions.length > 0 && (
+              <div className="absolute z-30 left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg max-h-52 overflow-y-auto py-1">
+                {titleSuggestions.map((s, idx) => (
+                  <button
+                    key={s.title}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      setTitle(s.title);
+                      setShowTitleSuggestions(false);
+                      setHighlightedSuggestionIdx(-1);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                      idx === highlightedSuggestionIdx
+                        ? 'bg-amber-50 text-amber-900 font-bold'
+                        : 'text-slate-700 hover:bg-slate-50 font-medium'
+                    }`}
+                  >
+                    <span className="truncate">{s.title}</span>
+                    {s.count > 1 && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 shrink-0">
+                        {s.count}x
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Date & Time */}

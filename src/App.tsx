@@ -688,6 +688,7 @@ export function App() {
         defaultWalletId={initialTxWalletId}
         categories={categories}
         wallets={wallets}
+        transactions={transactions}
         currencySymbol={settings.currencySymbol}
       />
 
