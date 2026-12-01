@@ -219,8 +219,9 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
         continue;
       }
 
-      // Direct Zakat transaction by title
-      if (titleLower.includes('zakat')) {
+      // Direct Zakat transaction by title or Zakat category
+      const catName = (categoryMap.get(t.categoryId)?.name || '').trim().toLowerCase();
+      if (titleLower.includes('zakat') || t.categoryId === 'cat-zakat' || catName === 'zakat') {
         paid += t.amount;
         entries.push({ tx: t, zakatAmount: t.amount });
         continue;
