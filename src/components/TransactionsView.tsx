@@ -9,7 +9,7 @@ import {
 import { Transaction, Category, Wallet, TransactionType } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
-import { isDebtSettlementTx, isDebtAccount, isBorrowedExpenseTx } from '../utils/debt';
+import { isDebtSettlementTx, isDebtAccount, isBorrowedExpenseTx, isAutoReviewPending } from '../utils/debt';
 import { matchesTransactionSearch } from '../utils/search';
 
 interface TransactionsViewProps {
@@ -43,6 +43,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [selectedType, setSelectedType] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [internalWallet, setInternalWallet] = useState<string>('all');
+  const [reviewOnly, setReviewOnly] = useState(false);
   const [displayLimit, setDisplayLimit] = useState<number>(60);
 
   const activeWallet = selectedWallet !== undefined ? selectedWallet : internalWallet;
@@ -74,10 +75,18 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         // Wallet filter
         if (activeWallet !== 'all' && tx.walletId !== activeWallet) return false;
 
+        // Auto-sync review filter
+        if (reviewOnly && !isAutoReviewPending(tx)) return false;
+
         return true;
       })
       .sort(compareTransactionsDesc);
-  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, categoryMap, walletMap]);
+  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, reviewOnly, categoryMap, walletMap]);
+
+  const reviewCount = useMemo(
+    () => transactions.filter((t) => !t.deletedAt && isAutoReviewPending(t)).length,
+    [transactions]
+  );
 
   // Slice for high-performance rendering of thousands of records
   const displayTransactions = useMemo(() => {
@@ -182,14 +191,29 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             ))}
           </select>
 
+          {/* Needs Review Filter Pill */}
+          {reviewCount > 0 && (
+            <button
+              onClick={() => setReviewOnly((prev) => !prev)}
+              className={`px-3 py-1 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                reviewOnly
+                  ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                  : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-amber-100'
+              }`}
+            >
+              Needs Review ({reviewCount})
+            </button>
+          )}
+
           {/* Clear Filters */}
-          {(searchTerm || selectedType !== 'all' || selectedCategory !== 'all' || activeWallet !== 'all') && (
+          {(searchTerm || selectedType !== 'all' || selectedCategory !== 'all' || activeWallet !== 'all' || reviewOnly) && (
             <button
               onClick={() => {
                 setSearchTerm('');
                 setSelectedType('all');
                 setSelectedCategory('all');
                 setActiveWallet('all');
+                setReviewOnly(false);
               }}
               className="text-amber-600 hover:text-amber-700 font-bold ml-auto cursor-pointer"
             >
@@ -222,12 +246,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
               const isBorrowed = isBorrowedExpenseTx(tx);
               const isLoanGiven = isTransfer && Boolean(tx.note?.includes('[Loan Given]') || (!isDebtAccount(wal) && isDebtAccount(toWal)));
               const isLoanRepaid = isTransfer && Boolean(tx.note?.includes('[Debt Settlement]') || (isDebtAccount(wal) && !isDebtAccount(toWal)));
+              const needsReview = isAutoReviewPending(tx);
 
               return (
                 <div
                   key={tx.id}
                   onClick={() => onEditTransaction(tx)}
-                  className="p-4 sm:px-6 hover:bg-slate-50/80 transition-colors flex items-center justify-between gap-3 group cursor-pointer"
+                  className={`p-4 sm:px-6 transition-colors flex items-center justify-between gap-3 group cursor-pointer ${
+                    needsReview
+                      ? 'bg-amber-50/75 border-l-4 border-l-amber-400 hover:bg-amber-50'
+                      : 'hover:bg-slate-50/80'
+                  }`}
                 >
                   <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <CategoryIcon
@@ -260,6 +289,11 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         {isBorrowed && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0">
                             🤝 Paid by {wal?.name || 'them'}
+                          </span>
+                        )}
+                        {needsReview && (
+                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                            Auto · Needs Review
                           </span>
                         )}
                       </div>

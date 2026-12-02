@@ -8,6 +8,7 @@ import {
   MEEZAN_COMPENSABLE_ENVELOPES,
   isEnvelopeCompensationTx,
   getArchivedZeroWalletIds,
+  isAutoReviewPending,
 } from '../utils/debt';
 import { SearchableSelect, SearchableSelectOption } from './SearchableSelect';
 
@@ -252,6 +253,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (!finalNote.includes('[Paid on Credit]')) {
         finalNote = finalNote ? `[Paid on Credit] ${finalNote}` : `[Paid on Credit] Paid by ${fromWallet?.name || 'person'}`;
       }
+    }
+
+    if (editingTransaction && isAutoReviewPending(editingTransaction) && !finalNote.includes('[Reviewed]')) {
+      finalNote = finalNote ? `${finalNote} [Reviewed]` : '[Reviewed]';
     }
 
     onSave({

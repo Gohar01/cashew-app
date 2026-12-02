@@ -253,3 +253,13 @@ export function getArchivedZeroWalletIds(
   }
   return archived;
 }
+
+/**
+ * Returns true if a transaction was auto-imported (e.g. from Gmail Apps Script)
+ * and has not yet been reviewed/saved by the user.
+ */
+export function isAutoReviewPending(tx: Transaction): boolean {
+  const note = tx.note || '';
+  if (note.includes('[Reviewed]')) return false;
+  return tx.id.startsWith('tx-gmail-') || note.includes('[Auto Gmail');
+}

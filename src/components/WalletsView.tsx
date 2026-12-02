@@ -28,7 +28,7 @@ import {
 import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
-import { isBorrowedExpenseTx, isEnvelopeCompensationTx, getArchivedZeroWalletIds } from '../utils/debt';
+import { isBorrowedExpenseTx, isEnvelopeCompensationTx, getArchivedZeroWalletIds, isAutoReviewPending } from '../utils/debt';
 import { matchesTransactionSearch } from '../utils/search';
 
 interface WalletsViewProps {
@@ -1403,6 +1403,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                     const isIncome = tx.type === 'income' || tx.toWalletId === activeDetailWallet.id;
                     const isBorrowed = isBorrowedExpenseTx(tx);
                     const isTransfer = tx.note?.includes('Transferred Balance') || !!tx.toWalletId;
+                    const needsReview = isAutoReviewPending(tx);
 
                     return (
                       <div
@@ -1413,7 +1414,11 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                             onEditTransaction(tx);
                           }
                         }}
-                        className="py-3 flex items-start justify-between gap-3 group hover:bg-slate-50/80 -mx-2 px-2 rounded-xl transition-colors cursor-pointer"
+                        className={`py-3 flex items-start justify-between gap-3 group -mx-2 px-2 rounded-xl transition-colors cursor-pointer ${
+                          needsReview
+                            ? 'bg-amber-50/75 border-l-4 border-l-amber-400 hover:bg-amber-50'
+                            : 'hover:bg-slate-50/80'
+                        }`}
                       >
                         <div className="flex items-start gap-3 min-w-0">
                           <CategoryIcon
@@ -1440,6 +1445,11 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               {isTransfer && (
                                 <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-md bg-sky-100 text-sky-800 shrink-0">
                                   Transfer
+                                </span>
+                              )}
+                              {needsReview && (
+                                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
+                                  Auto · Needs Review
                                 </span>
                               )}
                             </div>
