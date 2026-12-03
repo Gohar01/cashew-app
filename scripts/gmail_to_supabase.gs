@@ -39,6 +39,7 @@ function syncBankEmails() {
     const thread = threads[i];
     const messages = thread.getMessages();
 
+    let syncedAny = false;
     for (const msg of messages) {
       const parsedRaw = parseBankEmail_(msg);
       if (!parsedRaw) {
@@ -49,6 +50,7 @@ function syncBankEmails() {
       for (const parsed of items) {
         const txId = 'tx-gmail-' + msg.getId() + (parsed.subId ? '-' + parsed.subId : '');
         if (txExistsInSupabase_(txId)) {
+          syncedAny = true;
           continue;
         }
 
@@ -58,14 +60,18 @@ function syncBankEmails() {
 
         // If this is the credit side of a self-transfer already recorded from the sending bank, skip duplicate
         if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
+          syncedAny = true;
           continue;
         }
 
         insertTransactionAndUpdateBalance_(txId, parsed);
+        syncedAny = true;
       }
     }
 
-    thread.addLabel(label);
+    if (syncedAny) {
+      thread.addLabel(label);
+    }
   }
 }
 
@@ -150,13 +156,24 @@ function parseHabibMetro_(subject, body, msgDate) {
   const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
   if (!amount || isNaN(amount)) return null;
 
-  const isSent = /has been sent to/i.test(body) || /debited/i.test(body);
-  const isReceived = /has been received from/i.test(body) || /credited/i.test(body);
+  const isSent = /\bsent to\b/i.test(body) || /debited/i.test(body);
+  const isReceived = /\breceived from\b/i.test(body) || /credited/i.test(body);
   if (!isSent && !isReceived) return null;
 
-  const dtMatch = body.match(/Date\s*&\s*Time\s*:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/i);
-  const dateStr = dtMatch ? dtMatch[1] : formatDateYmd_(msgDate);
-  const timeStr = dtMatch ? dtMatch[2] : formatTimeHm_(msgDate);
+  const dtYmdMatch = body.match(/Date\s*&\s*Time\s*:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/i);
+  const dtDmyMatch = body.match(/\bon\s+(\d{2}-[A-Za-z]{3}-\d{4})\s+(\d{2}:\d{2})/i);
+  const dateStr = dtYmdMatch
+    ? dtYmdMatch[1]
+    : dtDmyMatch
+    ? parseDmyDate_(dtDmyMatch[1])
+    : formatDateYmd_(msgDate);
+  const timeStr = dtYmdMatch
+    ? dtYmdMatch[2]
+    : dtDmyMatch
+    ? dtDmyMatch[2]
+    : formatTimeHm_(msgDate);
+
+  const txCreatedAt = parseKarachiTimestamp_(dateStr, timeStr, msgDate.getTime());
 
   // Detect self-transfer: HabibMetro -> Meezan
   if (isSent && /GOHAR\s+REHMAN/i.test(body) && /Meezan Bank/i.test(body)) {
@@ -170,7 +187,26 @@ function parseHabibMetro_(subject, body, msgDate) {
       date: dateStr,
       time: timeStr,
       note: '[Auto Gmail · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Meezan',
-      createdAt: msgDate.getTime(),
+      createdAt: txCreatedAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
+
+  // Detect Mutual Funds purchase via CDC Aggregator (e.g. "MISF - GOHAR REHMAN Central Depository Company")
+  if (isSent && /Central Depository Company/i.test(body)) {
+    const fundMatch = body.match(/sent to\s+([A-Z0-9-]+)\s*-\s*GOHAR/i);
+    const fundCode = fundMatch ? fundMatch[1].trim() : 'Mutual Fund';
+    return {
+      type: 'transfer',
+      amount,
+      walletId: 'wal-habib-metropolitan',
+      toWalletId: 'wal-mutual-funds',
+      title: 'Buy ' + fundCode,
+      categoryId: 'cat-balance-correction',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Mutual Funds',
+      createdAt: txCreatedAt,
       skipIfSelfTransferCredit: false,
     };
   }
@@ -196,7 +232,7 @@ function parseHabibMetro_(subject, body, msgDate) {
     date: dateStr,
     time: timeStr,
     note: '[Auto Gmail · HabibMetro]',
-    createdAt: msgDate.getTime(),
+    createdAt: txCreatedAt,
     skipIfSelfTransferCredit: isSelfCredit,
   };
 }
@@ -594,4 +630,13 @@ function parseKarachiTimestamp_(dateStr, timeStr, fallbackMs) {
   const ss = (parts[2] || '00').padStart(2, '0');
   const d = new Date(dateStr + 'T' + hh + ':' + mm + ':' + ss + '+05:00');
   return isNaN(d.getTime()) ? fallbackMs : d.getTime();
+}
+
+function reprocessHabibMetroDec() {
+  const label = getOrCreateLabel_(SYNCED_LABEL_NAME);
+  const threads = GmailApp.search('from:eService@habibmetro.com -subject:"Log In Alert" after:2026-12-01', 0, 10);
+  for (const t of threads) {
+    t.removeLabel(label);
+  }
+  syncBankEmails();
 }
