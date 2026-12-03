@@ -67,7 +67,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       setIsBorrowed(Boolean(editingTransaction.isBorrowedExpense || editingTransaction.note?.includes('[Paid on Credit]')));
       setIsEnvelopeComp(isEnvelopeCompensationTx(editingTransaction));
       setDate(editingTransaction.date);
-      if (editingTransaction.createdAt) {
+      if (editingTransaction.time) {
+        setTime(editingTransaction.time.slice(0, 5));
+      } else if (editingTransaction.createdAt) {
         const d = new Date(editingTransaction.createdAt);
         setTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
       }
