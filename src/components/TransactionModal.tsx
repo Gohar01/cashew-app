@@ -253,6 +253,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       if (!finalNote.includes('[Paid on Credit]')) {
         finalNote = finalNote ? `[Paid on Credit] ${finalNote}` : `[Paid on Credit] Paid by ${fromWallet?.name || 'person'}`;
       }
+    } else {
+      finalNote = finalNote
+        .replace(/\[Paid on Credit\]\s*/g, '')
+        .replace(/^Paid by [^\r\n]+$/i, '')
+        .trim();
     }
 
     if (editingTransaction && isAutoReviewPending(editingTransaction) && !finalNote.includes('[Reviewed]')) {
