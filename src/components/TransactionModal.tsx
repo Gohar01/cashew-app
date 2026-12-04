@@ -50,6 +50,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   });
   const [note, setNote] = useState('');
+  const [budgetMonth, setBudgetMonth] = useState('');
   const [isBorrowed, setIsBorrowed] = useState(false);
   const [isEnvelopeComp, setIsEnvelopeComp] = useState(false);
 
@@ -74,6 +75,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         setTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
       }
       setNote(editingTransaction.note || '');
+      const bmMatch = (editingTransaction.note || '').match(/\[Budget:\s*(\d{4}-\d{2})\]/i);
+      setBudgetMonth(bmMatch ? bmMatch[1] : '');
     } else {
       setType('expense');
       setTitle('');
@@ -95,6 +98,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       const now = new Date();
       setTime(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
       setNote('');
+      setBudgetMonth('');
     }
   }, [isOpen, editingTransaction, defaultWalletId]);
 
@@ -264,6 +268,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
     if (editingTransaction && isAutoReviewPending(editingTransaction) && !finalNote.includes('[Reviewed]')) {
       finalNote = finalNote ? `${finalNote} [Reviewed]` : '[Reviewed]';
+    }
+
+    finalNote = finalNote.replace(/\s*\[Budget:\s*\d{4}-\d{2}\]/gi, '').trim();
+    if (budgetMonth && budgetMonth !== date.slice(0, 7)) {
+      finalNote = finalNote ? `${finalNote} [Budget: ${budgetMonth}]` : `[Budget: ${budgetMonth}]`;
     }
 
     onSave({
@@ -638,8 +647,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
 
-          {/* Date & Time */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Date, Time & Budget Month */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
                 Date
@@ -662,6 +671,29 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 required
                 value={time}
                 onChange={(e) => setTime(e.target.value)}
+                className="w-full text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  Budget Month
+                </label>
+                {budgetMonth && budgetMonth !== date.slice(0, 7) && (
+                  <button
+                    type="button"
+                    onClick={() => setBudgetMonth('')}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-700 cursor-pointer"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <input
+                type="month"
+                value={budgetMonth || date.slice(0, 7)}
+                onChange={(e) => setBudgetMonth(e.target.value)}
                 className="w-full text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-hidden cursor-pointer"
               />
             </div>

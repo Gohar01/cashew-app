@@ -263,3 +263,24 @@ export function isAutoReviewPending(tx: Transaction): boolean {
   if (note.includes('[Reviewed]')) return false;
   return tx.id.startsWith('tx-gmail-') || note.includes('[Auto Gmail');
 }
+
+/**
+ * Returns the YYYY-MM budget month for a transaction (from `[Budget: YYYY-MM]` in note,
+ * falling back to the transaction's own `date` month).
+ */
+export function getBudgetMonth(tx: Transaction): string {
+  const m = (tx.note || '').match(/\[Budget:\s*(\d{4}-\d{2})\]/i);
+  if (m) return m[1];
+  return (tx.date || '').slice(0, 7);
+}
+
+/**
+ * Formats YYYY-MM as e.g. "Nov 2026".
+ */
+export function formatBudgetMonthLabel(ym: string): string {
+  const [y, m] = ym.split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const idx = parseInt(m, 10) - 1;
+  if (isNaN(idx) || idx < 0 || idx > 11) return ym;
+  return `${months[idx]} ${y}`;
+}

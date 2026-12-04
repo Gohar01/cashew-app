@@ -28,7 +28,7 @@ import {
 import { Wallet, Transaction, Category } from '../types';
 import { CategoryIcon } from './CategoryIcon';
 import { formatTransactionTime, formatTransactionDate, compareTransactionsDesc } from '../utils/date';
-import { isBorrowedExpenseTx, isEnvelopeCompensationTx, getArchivedZeroWalletIds, isAutoReviewPending } from '../utils/debt';
+import { isBorrowedExpenseTx, isEnvelopeCompensationTx, getArchivedZeroWalletIds, isAutoReviewPending, getBudgetMonth, formatBudgetMonthLabel } from '../utils/debt';
 import { matchesTransactionSearch } from '../utils/search';
 
 interface WalletsViewProps {
@@ -1450,6 +1450,11 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               {needsReview && (
                                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 shrink-0">
                                   Auto · Needs Review
+                                </span>
+                              )}
+                              {getBudgetMonth(tx) !== (tx.date || '').slice(0, 7) && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-800 border border-violet-200 shrink-0">
+                                  {formatBudgetMonthLabel(getBudgetMonth(tx))} Budget
                                 </span>
                               )}
                             </div>
