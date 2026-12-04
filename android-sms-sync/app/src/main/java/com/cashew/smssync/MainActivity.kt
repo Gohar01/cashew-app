@@ -45,6 +45,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val syncYesterdayBtn = Button(this).apply {
+            text = "Sync SMS Since Yesterday"
+            setOnClickListener {
+                if (!hasSmsPermissions()) {
+                    ActivityCompat.requestPermissions(this@MainActivity, smsPermissions, 101)
+                    return@setOnClickListener
+                }
+                isEnabled = false
+                text = "Syncing..."
+                SmsReceiver.syncRecentSms(this@MainActivity, 1) { summary ->
+                    runOnUiThread {
+                        isEnabled = true
+                        text = "Sync SMS Since Yesterday"
+                        updateStatus(summary)
+                    }
+                }
+            }
+        }
+
         val refreshBtn = Button(this).apply {
             text = "Refresh Status"
             setOnClickListener { updateStatus() }
@@ -53,6 +72,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(title)
         layout.addView(statusView)
         layout.addView(grantBtn)
+        layout.addView(syncYesterdayBtn)
         layout.addView(refreshBtn)
         setContentView(layout)
 
@@ -73,15 +93,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateStatus() {
+    private fun updateStatus(syncNote: String? = null) {
         val permText = if (hasSmsPermissions()) "GRANTED (Listening for bank SMS)" else "NOT GRANTED"
         val last = getSharedPreferences("cashew_sms_prefs", Context.MODE_PRIVATE)
             .getString("last_status", "No bank SMS forwarded yet.")
+        val syncLine = if (syncNote != null) "\nManual Sync:\n$syncNote\n" else ""
         statusView.text =
             "SMS Permission: $permText\n\n" +
             "OTP Protection: Enabled (OTPs/PINs/logins are ignored on-device)\n" +
             "Supported Banks: Meezan, HabibMetro, NayaPay, EasyPaisa, PSO\n\n" +
-            "Last Sync:\n$last\n\n" +
+            "Last Sync:\n$last\n$syncLine\n" +
             "Note (Android 13+): If SMS permission is greyed out, open App Info -> 3-dots -> Allow restricted settings."
     }
 }
