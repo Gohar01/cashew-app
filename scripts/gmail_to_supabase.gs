@@ -21,6 +21,7 @@
 const SUPABASE_URL = 'https://cngomgzuejxjxuqwlset.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_HQgfABLoFk0hQY3ZI_pHzw_Di-jbEI8';
 const SYNCED_LABEL_NAME = 'Cashew-Synced';
+const SMS_WEBHOOK_SECRET = 'cashew-sms-2026';
 
 // Only process emails on or after this date so old November/earlier emails are skipped
 const MIN_SYNC_DATE = '2026-12-01';
@@ -60,6 +61,11 @@ function syncBankEmails() {
 
         // If this is the credit side of a self-transfer already recorded from the sending bank, skip duplicate
         if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
+          syncedAny = true;
+          continue;
+        }
+
+        if (hasDuplicateTx_(parsed)) {
           syncedAny = true;
           continue;
         }
@@ -639,4 +645,281 @@ function reprocessHabibMetroDec() {
     t.removeLabel(label);
   }
   syncBankEmails();
+}
+
+/**
+ * Android SMS Webhook (MacroDroid / Tasker -> HTTP POST)
+ * Accepts JSON: { secret, sender, message, timestamp } or form params.
+ */
+function doPost(e) {
+  try {
+    let payload = {};
+    if (e && e.postData && e.postData.contents) {
+      try {
+        payload = JSON.parse(e.postData.contents);
+      } catch (_err) {
+        payload = e.parameter || {};
+      }
+    } else if (e && e.parameter) {
+      payload = e.parameter;
+    }
+
+    const secret = payload.secret || (e && e.parameter && e.parameter.secret) || '';
+    if (secret !== SMS_WEBHOOK_SECRET) {
+      return jsonResponse_({ ok: false, error: 'Unauthorized' });
+    }
+
+    const sender = String(payload.sender || payload.from || '').trim();
+    const message = String(payload.message || payload.text || payload.body || '').trim();
+    if (!message) {
+      return jsonResponse_({ ok: false, error: 'Empty SMS message' });
+    }
+
+    const msgDate = payload.timestamp ? new Date(Number(payload.timestamp) || payload.timestamp) : new Date();
+    const parsed = parseSms_(sender, message, isNaN(msgDate.getTime()) ? new Date() : msgDate);
+    if (!parsed) {
+      return jsonResponse_({ ok: true, skipped: true, reason: 'Unrecognized SMS format' });
+    }
+
+    if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
+      return jsonResponse_({ ok: true, skipped: true, reason: 'Self-transfer credit already recorded' });
+    }
+
+    if (hasDuplicateTx_(parsed)) {
+      return jsonResponse_({ ok: true, skipped: true, reason: 'Duplicate transaction already exists' });
+    }
+
+    const txId = 'tx-sms-' + Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sender + '|' + message + '|' + parsed.date + '|' + parsed.time)
+      .map((b) => ('0' + (b & 0xff).toString(16)).slice(-2))
+      .join('')
+      .slice(0, 16);
+
+    if (txExistsInSupabase_(txId)) {
+      return jsonResponse_({ ok: true, skipped: true, reason: 'Already synced' });
+    }
+
+    insertTransactionAndUpdateBalance_(txId, parsed);
+    return jsonResponse_({ ok: true, id: txId, title: parsed.title, amount: parsed.amount, walletId: parsed.walletId });
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: String(err) });
+  }
+}
+
+function jsonResponse_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function parseSms_(sender, text, msgDate) {
+  const s = (sender || '').toLowerCase();
+  const body = cleanMerchant_(text);
+
+  // Skip OTP / login alerts
+  if (/\b(otp|one time password|verification code|pin|logged in|login alert)\b/i.test(body)) {
+    return null;
+  }
+
+  // Extract amount (PKR 1,000.00 or Rs. 1,000 or Rs 1000)
+  const amtMatch = body.match(/(?:PKR|Rs\.?)\s*([\d,]+(?:\.\d+)?)/i);
+  if (!amtMatch) return null;
+  const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
+  if (!amount || isNaN(amount)) return null;
+
+  const dateStr = formatDateYmd_(msgDate);
+  const timeStr = formatTimeHm_(msgDate);
+  const createdAt = parseKarachiTimestamp_(dateStr, timeStr, msgDate.getTime());
+
+  // 1. Habib Metropolitan
+  if (s.includes('hmb') || s.includes('habib') || /\bHMB\b|\*4406\b/i.test(body)) {
+    const isSent = /\b(sent to|debited|transferred|paid)\b/i.test(body);
+    const isReceived = /\b(received|credited)\b/i.test(body);
+    if (!isSent && !isReceived) return null;
+
+    if (isSent && /GOHAR\s+REHMAN/i.test(body) && /Meezan/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: 'wal-meezan',
+        title: 'Habib Metropolitan → Meezan',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Meezan',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
+    if (isSent && /Central Depository Company/i.test(body)) {
+      const fundMatch = body.match(/sent to\s+([A-Z0-9-]+)\s*-\s*GOHAR/i);
+      const fundCode = fundMatch ? fundMatch[1].trim() : 'Mutual Fund';
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: 'wal-mutual-funds',
+        title: 'Buy ' + fundCode,
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Mutual Funds',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
+    const toMatch = body.match(/(?:sent to|paid to)\s+([^\.\r\n]+?)(?:\s+from|\s+on|\s+via|$)/i);
+    const fromMatch = body.match(/(?:received from)\s+([^\.\r\n]+?)(?:\s+in|\s+on|\s+via|$)/i);
+    const title = isSent
+      ? (toMatch ? 'Sent to ' + cleanMerchant_(toMatch[1]) : 'HabibMetro Debit')
+      : (fromMatch ? 'Received from ' + cleanMerchant_(fromMatch[1]) : 'HabibMetro Credit');
+
+    return {
+      type: isReceived ? 'income' : 'expense',
+      amount,
+      walletId: 'wal-habib-metropolitan',
+      toWalletId: null,
+      title,
+      categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-habib-metropolitan'),
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto SMS · HabibMetro] ' + body,
+      createdAt,
+      skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
+    };
+  }
+
+  // 2. Meezan Bank
+  if (s.includes('meezan') || s.includes('mbl') || /\bMBL\b|xxx1213/i.test(body)) {
+    const isReceived = /\b(credited|received)\b/i.test(body);
+    const isSent = /\b(debited|spent|withdrawn|sent|paid)\b/i.test(body);
+    if (!isSent && !isReceived) return null;
+
+    const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+on|\s+via|\s+ref|$)/i);
+    const title = isReceived
+      ? (atMatch ? 'Received from ' + cleanMerchant_(atMatch[1]) : 'Received in Meezan')
+      : (atMatch ? cleanMerchant_(atMatch[1]) : 'Meezan Debit');
+
+    return {
+      type: isReceived ? 'income' : 'expense',
+      amount,
+      walletId: 'wal-meezan',
+      toWalletId: null,
+      title,
+      categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-meezan'),
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto SMS · Meezan] ' + body,
+      createdAt,
+      skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
+    };
+  }
+
+  // 3. NayaPay
+  if (s.includes('nayapay') || /nayapay/i.test(body)) {
+    const isReceived = /\b(got|received|credited)\b/i.test(body);
+    const isToMeezan = !isReceived && /GOHAR\s+REHMAN/i.test(body) && /ASAAN/i.test(body);
+    if (isToMeezan) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-nayapay',
+        toWalletId: 'wal-meezan',
+        title: 'NayaPay → Meezan',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · NayaPay]\nTransferred Balance\nNayaPay → Meezan',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
+    const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+on|\s+via|$)/i);
+    const title = isReceived
+      ? (atMatch ? 'Received from ' + cleanMerchant_(atMatch[1]) : 'NayaPay Received')
+      : (atMatch ? cleanMerchant_(atMatch[1]) : 'NayaPay Spend');
+
+    return {
+      type: isReceived ? 'income' : 'expense',
+      amount,
+      walletId: 'wal-nayapay',
+      toWalletId: null,
+      title,
+      categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-nayapay'),
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto SMS · NayaPay] ' + body,
+      createdAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
+
+  // 4. EasyPaisa
+  if (s.includes('easypaisa') || s === '3737' || /easypaisa/i.test(body)) {
+    const isReceived = /\b(received|credited)\b/i.test(body);
+    const atMatch = body.match(/\b(?:to|from|for)\s+([^\.\r\n]+?)(?:\s+on|\s+TID|$)/i);
+    const title = isReceived
+      ? (atMatch ? 'Received from ' + cleanMerchant_(atMatch[1]) : 'EasyPaisa Received')
+      : (atMatch ? cleanMerchant_(atMatch[1]) : 'EasyPaisa Payment');
+
+    return {
+      type: isReceived ? 'income' : 'expense',
+      amount,
+      walletId: 'wal-easypaisa',
+      toWalletId: null,
+      title,
+      categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-easypaisa'),
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto SMS · EasyPaisa] ' + body,
+      createdAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
+
+  // 5. PSO Fuel Card
+  if (s.includes('pso') || /\bPSO\b|HDC-025|0035/i.test(body)) {
+    return {
+      type: 'expense',
+      amount,
+      walletId: 'wal-pso-fuel-card',
+      toWalletId: null,
+      title: 'Bike Fuel',
+      categoryId: 'cat-fuel',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto SMS · PSO] ' + body,
+      createdAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
+
+  return null;
+}
+
+function hasDuplicateTx_(parsed) {
+  const url =
+    SUPABASE_URL +
+    '/rest/v1/transactions?select=id,time,created_at&wallet_id=eq.' +
+    encodeURIComponent(parsed.walletId) +
+    '&amount=eq.' +
+    parsed.amount +
+    '&date=eq.' +
+    parsed.date +
+    '&deleted_at=is.null';
+  const res = UrlFetchApp.fetch(url, { method: 'get', headers: supabaseHeaders_(), muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return false;
+  const rows = JSON.parse(res.getContentText());
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+
+  // Match within ±15 minutes if both have time/created_at
+  const targetMs = parsed.createdAt || 0;
+  for (const r of rows) {
+    if (!targetMs || !r.created_at) return true;
+    if (Math.abs(Number(r.created_at) - targetMs) <= 15 * 60 * 1000) {
+      return true;
+    }
+  }
+  return false;
 }

@@ -261,7 +261,12 @@ export function getArchivedZeroWalletIds(
 export function isAutoReviewPending(tx: Transaction): boolean {
   const note = tx.note || '';
   if (note.includes('[Reviewed]')) return false;
-  return tx.id.startsWith('tx-gmail-') || note.includes('[Auto Gmail');
+  return (
+    tx.id.startsWith('tx-gmail-') ||
+    tx.id.startsWith('tx-sms-') ||
+    note.includes('[Auto Gmail') ||
+    note.includes('[Auto SMS')
+  );
 }
 
 /**
