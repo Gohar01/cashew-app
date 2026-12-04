@@ -22,17 +22,17 @@ class SmsReceiver : BroadcastReceiver() {
             RegexOption.IGNORE_CASE
         )
         private val AMOUNT_REGEX = Regex("""(?:PKR\.?|Rs\.?)\s*:?\s*[\d,]+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
-        private val BANK_REGEX = Regex(
-            """meezan|\bmbl\b|xxx1213|8079|hmb|habib|\*4406|9355|nayapay|easypaisa|3737|\bpso\b|hdc-025""",
+        private val ALLOWED_SENDER_REGEX = Regex(
+            """^(?:\+?92)?(8079|9355|3737)$|meezan|habib|hmb|nayapay|easypaisa|pso""",
             RegexOption.IGNORE_CASE
         )
 
         private val executor = Executors.newSingleThreadExecutor()
 
         fun isBankTransactionSms(sender: String, body: String): Boolean {
+            if (!ALLOWED_SENDER_REGEX.containsMatchIn(sender.trim())) return false
             if (OTP_REGEX.containsMatchIn(body)) return false
-            if (!AMOUNT_REGEX.containsMatchIn(body)) return false
-            return BANK_REGEX.containsMatchIn(sender) || BANK_REGEX.containsMatchIn(body)
+            return AMOUNT_REGEX.containsMatchIn(body)
         }
 
         fun postToWebhook(context: Context, sender: String, body: String, timestamp: Long, onDone: ((String) -> Unit)? = null) {
@@ -42,18 +42,15 @@ class SmsReceiver : BroadcastReceiver() {
             }
         }
 
-        fun syncRecentSms(context: Context, daysBack: Int = 1, onDone: (String) -> Unit) {
+        fun syncFromDec3(context: Context, onDone: (String) -> Unit) {
             executor.execute {
                 val cal = java.util.Calendar.getInstance().apply {
-                    add(java.util.Calendar.DAY_OF_YEAR, -daysBack)
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
+                    set(2026, java.util.Calendar.DECEMBER, 3, 0, 0, 0)
                     set(java.util.Calendar.MILLISECOND, 0)
                 }
                 val sinceMillis = cal.timeInMillis
                 val prefs = context.getSharedPreferences("cashew_sms_prefs", Context.MODE_PRIVATE)
-                val syncedIds = prefs.getStringSet("synced_sms_ids_v2", emptySet())?.toMutableSet() ?: mutableSetOf()
+                val syncedIds = prefs.getStringSet("synced_sms_ids_v3", emptySet())?.toMutableSet() ?: mutableSetOf()
 
                 var totalChecked = 0
                 var matched = 0
@@ -106,8 +103,12 @@ class SmsReceiver : BroadcastReceiver() {
                             }
                         }
                     }
-                    prefs.edit().putStringSet("synced_sms_ids_v2", syncedIds).apply()
-                    onDone("Checked $totalChecked SMS since yesterday: $matched bank SMS ($sent synced, $skipped already synced, $failed failed).")
+                    prefs.edit()
+                        .putStringSet("synced_sms_ids_v3", syncedIds)
+                        .putBoolean("initial_sync_done", true)
+                        .putString("initial_sync_summary", "Checked $totalChecked SMS since Dec 3, 2026 12:00 AM: $matched bank SMS ($sent synced, $skipped already synced, $failed failed).")
+                        .apply()
+                    onDone("Checked $totalChecked SMS since Dec 3, 2026 12:00 AM: $matched bank SMS ($sent synced, $skipped already synced, $failed failed).")
                 } catch (e: Exception) {
                     onDone("Sync failed: ${e.message}")
                 }
