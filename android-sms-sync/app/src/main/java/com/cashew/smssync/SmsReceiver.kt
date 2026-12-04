@@ -21,9 +21,8 @@ class SmsReceiver : BroadcastReceiver() {
             """\b(otp|one\s*time\s*password|verification\s*code|passcode|pin|logged\s*in|login\s*alert)\b""",
             RegexOption.IGNORE_CASE
         )
-        private val AMOUNT_REGEX = Regex("""(?:PKR\.?|Rs\.?)\s*:?\s*[\d,]+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
         private val ALLOWED_SENDER_REGEX = Regex(
-            """^(?:\+?92)?(8079|9355)$"""
+            """\b(8079|9355)\b"""
         )
 
         private val executor = Executors.newSingleThreadExecutor()
@@ -31,7 +30,7 @@ class SmsReceiver : BroadcastReceiver() {
         fun isBankTransactionSms(sender: String, body: String): Boolean {
             if (!ALLOWED_SENDER_REGEX.containsMatchIn(sender.trim())) return false
             if (OTP_REGEX.containsMatchIn(body)) return false
-            return AMOUNT_REGEX.containsMatchIn(body)
+            return true
         }
 
         fun postToWebhook(context: Context, sender: String, body: String, timestamp: Long, onDone: ((String) -> Unit)? = null) {
