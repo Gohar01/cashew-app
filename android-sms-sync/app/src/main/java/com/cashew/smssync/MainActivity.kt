@@ -106,7 +106,7 @@ class MainActivity : AppCompatActivity() {
         statusView.text =
             "SMS Permission: $permText\n\n" +
             "OTP Protection: Enabled (OTPs/PINs/logins are ignored on-device)\n" +
-            "Allowed Senders: 8079 (Meezan), 9355 (HabibMetro), NayaPay, EasyPaisa, PSO\n\n" +
+            "Allowed Senders: Strictly 8079 & 9355 only\n\n" +
             "First Sync (since Dec 3, 2026 12:00 AM):\n$initialSummary\n\n" +
             "Last Sync:\n$last\n\n" +
             "Note (Android 13+): If SMS permission is greyed out, open App Info -> 3-dots -> Allow restricted settings."

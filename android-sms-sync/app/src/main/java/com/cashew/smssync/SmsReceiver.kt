@@ -23,8 +23,7 @@ class SmsReceiver : BroadcastReceiver() {
         )
         private val AMOUNT_REGEX = Regex("""(?:PKR\.?|Rs\.?)\s*:?\s*[\d,]+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
         private val ALLOWED_SENDER_REGEX = Regex(
-            """^(?:\+?92)?(8079|9355|3737)$|meezan|habib|hmb|nayapay|easypaisa|pso""",
-            RegexOption.IGNORE_CASE
+            """^(?:\+?92)?(8079|9355)$"""
         )
 
         private val executor = Executors.newSingleThreadExecutor()
