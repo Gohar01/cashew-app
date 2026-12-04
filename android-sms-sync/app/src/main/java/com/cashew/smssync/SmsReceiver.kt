@@ -21,9 +21,9 @@ class SmsReceiver : BroadcastReceiver() {
             """\b(otp|one\s*time\s*password|verification\s*code|passcode|pin|logged\s*in|login\s*alert)\b""",
             RegexOption.IGNORE_CASE
         )
-        private val AMOUNT_REGEX = Regex("""(?:PKR|Rs\.?)\s*[\d,]+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
+        private val AMOUNT_REGEX = Regex("""(?:PKR\.?|Rs\.?)\s*:?\s*[\d,]+(?:\.\d+)?""", RegexOption.IGNORE_CASE)
         private val BANK_REGEX = Regex(
-            """meezan|mbl|xxx1213|hmb|habib|\*4406|nayapay|easypaisa|3737|pso|hdc-025""",
+            """meezan|\bmbl\b|xxx1213|8079|hmb|habib|\*4406|9355|nayapay|easypaisa|3737|\bpso\b|hdc-025""",
             RegexOption.IGNORE_CASE
         )
 
@@ -53,7 +53,7 @@ class SmsReceiver : BroadcastReceiver() {
                 }
                 val sinceMillis = cal.timeInMillis
                 val prefs = context.getSharedPreferences("cashew_sms_prefs", Context.MODE_PRIVATE)
-                val syncedIds = prefs.getStringSet("synced_sms_ids", emptySet())?.toMutableSet() ?: mutableSetOf()
+                val syncedIds = prefs.getStringSet("synced_sms_ids_v2", emptySet())?.toMutableSet() ?: mutableSetOf()
 
                 var totalChecked = 0
                 var matched = 0
@@ -96,15 +96,17 @@ class SmsReceiver : BroadcastReceiver() {
                             }
 
                             val status = sendPayload(context, sender, body, timestamp)
-                            if (status.startsWith("HTTP 2")) {
+                            if (status.startsWith("HTTP 2") && !status.contains("Unrecognized SMS format")) {
                                 syncedIds.add(smsId)
                                 sent++
+                            } else if (status.startsWith("HTTP 2")) {
+                                failed++
                             } else {
                                 failed++
                             }
                         }
                     }
-                    prefs.edit().putStringSet("synced_sms_ids", syncedIds).apply()
+                    prefs.edit().putStringSet("synced_sms_ids_v2", syncedIds).apply()
                     onDone("Checked $totalChecked SMS since yesterday: $matched bank SMS ($sent synced, $skipped already synced, $failed failed).")
                 } catch (e: Exception) {
                     onDone("Sync failed: ${e.message}")

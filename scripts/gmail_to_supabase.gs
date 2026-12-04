@@ -718,8 +718,8 @@ function parseSms_(sender, text, msgDate) {
     return null;
   }
 
-  // Extract amount (PKR 1,000.00 or Rs. 1,000 or Rs 1000)
-  const amtMatch = body.match(/(?:PKR|Rs\.?)\s*([\d,]+(?:\.\d+)?)/i);
+  // Extract amount (PKR 1,000.00, PKR. 1,000, Rs. 1,000, Rs: 1000)
+  const amtMatch = body.match(/(?:PKR\.?|Rs\.?)\s*:?\s*([\d,]+(?:\.\d+)?)/i);
   if (!amtMatch) return null;
   const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
   if (!amount || isNaN(amount)) return null;
@@ -728,10 +728,10 @@ function parseSms_(sender, text, msgDate) {
   const timeStr = formatTimeHm_(msgDate);
   const createdAt = parseKarachiTimestamp_(dateStr, timeStr, msgDate.getTime());
 
-  // 1. Habib Metropolitan
-  if (s.includes('hmb') || s.includes('habib') || /\bHMB\b|\*4406\b/i.test(body)) {
-    const isSent = /\b(sent to|debited|transferred|paid)\b/i.test(body);
-    const isReceived = /\b(received|credited)\b/i.test(body);
+  // 1. Habib Metropolitan (sender 9355 / HMB / habib)
+  if (s === '9355' || s.includes('hmb') || s.includes('habib') || /\bHMB\b|habibmetro|\*4406\b/i.test(body)) {
+    const isSent = /\b(sent to|debited|transferred|paid|withdrawn|spent|purchased|charged)\b/i.test(body);
+    const isReceived = /\b(received|credited|deposited)\b/i.test(body);
     if (!isSent && !isReceived) return null;
 
     if (isSent && /GOHAR\s+REHMAN/i.test(body) && /Meezan/i.test(body)) {
@@ -789,10 +789,10 @@ function parseSms_(sender, text, msgDate) {
     };
   }
 
-  // 2. Meezan Bank
-  if (s.includes('meezan') || s.includes('mbl') || /\bMBL\b|xxx1213/i.test(body)) {
-    const isReceived = /\b(credited|received)\b/i.test(body);
-    const isSent = /\b(debited|spent|withdrawn|sent|paid)\b/i.test(body);
+  // 2. Meezan Bank (sender 8079 / MBL / meezan)
+  if (s === '8079' || s.includes('meezan') || s.includes('mbl') || /\bMBL\b|meezan|xxx1213/i.test(body)) {
+    const isReceived = /\b(credited|received|deposited)\b/i.test(body);
+    const isSent = /\b(debited|spent|withdrawn|sent|paid|purchased|charged)\b/i.test(body);
     if (!isSent && !isReceived) return null;
 
     const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+on|\s+via|\s+ref|$)/i);
