@@ -678,17 +678,14 @@ function doPost(e) {
     const msgDate = payload.timestamp ? new Date(Number(payload.timestamp) || payload.timestamp) : new Date();
     const parsed = parseSms_(sender, message, isNaN(msgDate.getTime()) ? new Date() : msgDate);
     if (!parsed) {
-      console.log('doPost UNPARSED sender=' + sender + ' msg=' + message.slice(0, 120));
       return jsonResponse_({ ok: true, skipped: true, reason: 'Unrecognized SMS format' });
     }
 
     if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
-      console.log('doPost SKIP self-transfer sender=' + sender + ' title=' + parsed.title);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Self-transfer credit already recorded' });
     }
 
     if (hasDuplicateTx_(parsed)) {
-      console.log('doPost SKIP duplicate sender=' + sender + ' title=' + parsed.title + ' amt=' + parsed.amount);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Duplicate transaction already exists' });
     }
 
@@ -698,12 +695,10 @@ function doPost(e) {
       .slice(0, 16);
 
     if (txExistsInSupabase_(txId)) {
-      console.log('doPost SKIP exists id=' + txId);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Already synced' });
     }
 
     insertTransactionAndUpdateBalance_(txId, parsed);
-    console.log('doPost INSERTED id=' + txId + ' title=' + parsed.title + ' amt=' + parsed.amount + ' wallet=' + parsed.walletId);
     return jsonResponse_({ ok: true, id: txId, title: parsed.title, amount: parsed.amount, walletId: parsed.walletId });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err) });
@@ -798,7 +793,7 @@ function parseSms_(sender, text, msgDate) {
       categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-habib-metropolitan'),
       date: dateStr,
       time: timeStr,
-      note: '[Auto SMS · HabibMetro] ' + body,
+      note: '[Auto SMS · HabibMetro]',
       createdAt,
       skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
     };
@@ -824,7 +819,7 @@ function parseSms_(sender, text, msgDate) {
       categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-meezan'),
       date: dateStr,
       time: timeStr,
-      note: '[Auto SMS · Meezan] ' + body,
+      note: '[Auto SMS · Meezan]',
       createdAt,
       skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
     };
@@ -864,7 +859,7 @@ function parseSms_(sender, text, msgDate) {
       categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-nayapay'),
       date: dateStr,
       time: timeStr,
-      note: '[Auto SMS · NayaPay] ' + body,
+      note: '[Auto SMS · NayaPay]',
       createdAt,
       skipIfSelfTransferCredit: false,
     };
@@ -887,7 +882,7 @@ function parseSms_(sender, text, msgDate) {
       categoryId: guessCategory_(title, isReceived ? 'income' : 'expense', 'wal-easypaisa'),
       date: dateStr,
       time: timeStr,
-      note: '[Auto SMS · EasyPaisa] ' + body,
+      note: '[Auto SMS · EasyPaisa]',
       createdAt,
       skipIfSelfTransferCredit: false,
     };
@@ -904,7 +899,7 @@ function parseSms_(sender, text, msgDate) {
       categoryId: 'cat-fuel',
       date: dateStr,
       time: timeStr,
-      note: '[Auto SMS · PSO] ' + body,
+      note: '[Auto SMS · PSO]',
       createdAt,
       skipIfSelfTransferCredit: false,
     };
