@@ -678,14 +678,17 @@ function doPost(e) {
     const msgDate = payload.timestamp ? new Date(Number(payload.timestamp) || payload.timestamp) : new Date();
     const parsed = parseSms_(sender, message, isNaN(msgDate.getTime()) ? new Date() : msgDate);
     if (!parsed) {
+      console.log('doPost UNPARSED sender=' + sender + ' msg=' + message.slice(0, 120));
       return jsonResponse_({ ok: true, skipped: true, reason: 'Unrecognized SMS format' });
     }
 
     if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
+      console.log('doPost SKIP self-transfer sender=' + sender + ' title=' + parsed.title);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Self-transfer credit already recorded' });
     }
 
     if (hasDuplicateTx_(parsed)) {
+      console.log('doPost SKIP duplicate sender=' + sender + ' title=' + parsed.title + ' amt=' + parsed.amount);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Duplicate transaction already exists' });
     }
 
@@ -695,10 +698,12 @@ function doPost(e) {
       .slice(0, 16);
 
     if (txExistsInSupabase_(txId)) {
+      console.log('doPost SKIP exists id=' + txId);
       return jsonResponse_({ ok: true, skipped: true, reason: 'Already synced' });
     }
 
     insertTransactionAndUpdateBalance_(txId, parsed);
+    console.log('doPost INSERTED id=' + txId + ' title=' + parsed.title + ' amt=' + parsed.amount + ' wallet=' + parsed.walletId);
     return jsonResponse_({ ok: true, id: txId, title: parsed.title, amount: parsed.amount, walletId: parsed.walletId });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err) });
@@ -718,8 +723,10 @@ function parseSms_(sender, text, msgDate) {
     return null;
   }
 
-  // Extract amount (PKR 1,000.00, PKR. 1,000, Rs. 1,000, Rs: 1000)
-  const amtMatch = body.match(/(?:PKR\.?|Rs\.?)\s*:?\s*([\d,]+(?:\.\d+)?)/i);
+  // Extract amount (PKR 1,000.00, Rs. 1,000, Amt 20,035.00, or 1,000 PKR)
+  const amtMatch =
+    body.match(/(?:PKR\.?|Rs\.?|Amt\.?|Amount)\s*:?\s*([\d,]+(?:\.\d+)?)/i) ||
+    body.match(/([\d,]+(?:\.\d+)?)\s*(?:PKR|Rs\.?)/i);
   if (!amtMatch) return null;
   const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
   if (!amount || isNaN(amount)) return null;
@@ -730,7 +737,7 @@ function parseSms_(sender, text, msgDate) {
 
   // 1. Habib Metropolitan (sender 9355 / HMB / habib)
   if (s === '9355' || s.includes('hmb') || s.includes('habib') || /\bHMB\b|habibmetro|\*4406\b/i.test(body)) {
-    const isSent = /\b(sent to|debited|transferred|paid|withdrawn|spent|purchased|charged)\b/i.test(body);
+    const isSent = /\b(sent to|debited|transferred|paid|withdrawn|withdrawal|spent|purchased|charged)\b/i.test(body);
     const isReceived = /\b(received|credited|deposited)\b/i.test(body);
     if (!isSent && !isReceived) return null;
 
@@ -770,8 +777,16 @@ function parseSms_(sender, text, msgDate) {
 
     const toMatch = body.match(/(?:sent to|paid to)\s+([^\.\r\n]+?)(?:\s+from|\s+on|\s+via|$)/i);
     const fromMatch = body.match(/(?:received from)\s+([^\.\r\n]+?)(?:\s+in|\s+on|\s+via|$)/i);
+    const switchMatch = body.match(/Switch\s+Withdrawal\s+([^\r\n]+)/i);
+    const debitedMatch = body.match(/\bdebited\s*\/?\s*([^\r\n]+)/i);
     const title = isSent
-      ? (toMatch ? 'Sent to ' + cleanMerchant_(toMatch[1]) : 'HabibMetro Debit')
+      ? (switchMatch
+          ? 'ATM Withdrawal · ' + cleanMerchant_(switchMatch[1])
+          : toMatch
+            ? 'Sent to ' + cleanMerchant_(toMatch[1])
+            : debitedMatch
+              ? cleanMerchant_(debitedMatch[1])
+              : 'HabibMetro Debit')
       : (fromMatch ? 'Received from ' + cleanMerchant_(fromMatch[1]) : 'HabibMetro Credit');
 
     return {
@@ -795,7 +810,7 @@ function parseSms_(sender, text, msgDate) {
     const isSent = /\b(debited|spent|withdrawn|sent|paid|purchased|charged)\b/i.test(body);
     if (!isSent && !isReceived) return null;
 
-    const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+on|\s+via|\s+ref|$)/i);
+    const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+for\s+card|\s+from\s+A\/C|\s+on|\s+via|\s+ref|\s+TID|$)/i);
     const title = isReceived
       ? (atMatch ? 'Received from ' + cleanMerchant_(atMatch[1]) : 'Received in Meezan')
       : (atMatch ? cleanMerchant_(atMatch[1]) : 'Meezan Debit');
