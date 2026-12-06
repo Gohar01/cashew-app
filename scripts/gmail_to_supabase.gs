@@ -105,6 +105,38 @@ function parseBankEmail_(msg) {
   return null;
 }
 
+function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, createdAt) {
+  const has1LinkFee = amount > 500 && amount % 500 === 35;
+  const cashAmount = has1LinkFee ? amount - 35 : amount;
+  return {
+    type: 'transfer',
+    amount: cashAmount,
+    walletId,
+    toWalletId: 'wal-cash',
+    title: 'ATM Withdrawal',
+    categoryId: 'cat-balance-correction',
+    date: dateStr,
+    time: timeStr,
+    note: noteTag,
+    createdAt,
+    skipIfSelfTransferCredit: false,
+    feeTx: has1LinkFee
+      ? {
+          type: 'expense',
+          amount: 35,
+          walletId,
+          toWalletId: null,
+          title: '1Link Off-Us ATM Fee',
+          categoryId: 'cat-bills---fees',
+          date: dateStr,
+          time: timeStr,
+          note: noteTag,
+          createdAt,
+        }
+      : null,
+  };
+}
+
 function parseMeezan_(subject, body, msgDate) {
   const subjLower = subject.toLowerCase();
   if (subjLower.includes('login')) return null;
@@ -324,6 +356,38 @@ function parseNayaPay_(subject, _body, msgDate) {
   }
 
   return null;
+}
+
+function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, createdAt) {
+  const has1LinkFee = amount > 500 && amount % 500 === 35;
+  const cashAmount = has1LinkFee ? amount - 35 : amount;
+  return {
+    type: 'transfer',
+    amount: cashAmount,
+    walletId,
+    toWalletId: 'wal-cash',
+    title: 'ATM Withdrawal',
+    categoryId: 'cat-balance-correction',
+    date: dateStr,
+    time: timeStr,
+    note: noteTag,
+    createdAt,
+    skipIfSelfTransferCredit: false,
+    feeTx: has1LinkFee
+      ? {
+          type: 'expense',
+          amount: 35,
+          walletId,
+          toWalletId: null,
+          title: '1Link Off-Us ATM Fee',
+          categoryId: 'cat-bills---fees',
+          date: dateStr,
+          time: timeStr,
+          note: noteTag,
+          createdAt,
+        }
+      : null,
+  };
 }
 
 function parseEasyPaisa_(subject, body, msgDate) {
@@ -699,6 +763,9 @@ function doPost(e) {
     }
 
     insertTransactionAndUpdateBalance_(txId, parsed);
+    if (parsed.feeTx && !txExistsInSupabase_(txId + '-fee')) {
+      insertTransactionAndUpdateBalance_(txId + '-fee', parsed.feeTx);
+    }
     return jsonResponse_({ ok: true, id: txId, title: parsed.title, amount: parsed.amount, walletId: parsed.walletId });
   } catch (err) {
     return jsonResponse_({ ok: false, error: String(err) });
@@ -771,19 +838,7 @@ function parseSms_(sender, text, msgDate) {
     }
 
     if (isSent && /\b(switch\s+withdrawal|atm\s+withdrawal|cash\s+withdrawal)\b/i.test(body)) {
-      return {
-        type: 'transfer',
-        amount,
-        walletId: 'wal-habib-metropolitan',
-        toWalletId: 'wal-cash',
-        title: 'ATM Withdrawal',
-        categoryId: 'cat-balance-correction',
-        date: dateStr,
-        time: timeStr,
-        note: '[Auto SMS · HabibMetro]',
-        createdAt,
-        skipIfSelfTransferCredit: false,
-      };
+      return buildAtmWithdrawalTx_('wal-habib-metropolitan', '[Auto SMS · HabibMetro]', amount, dateStr, timeStr, createdAt);
     }
 
     const toMatch = body.match(/(?:sent to|paid to)\s+([^\.\r\n]+?)(?:\s+from|\s+on|\s+via|$)/i);
@@ -819,19 +874,7 @@ function parseSms_(sender, text, msgDate) {
     if (!isSent && !isReceived) return null;
 
     if (isSent && /\b(switch\s+withdrawal|atm\s+withdrawal|cash\s+withdrawal|withdrawn\b.*\batm|atm\b.*\bwithdrawn)\b/i.test(body)) {
-      return {
-        type: 'transfer',
-        amount,
-        walletId: 'wal-meezan',
-        toWalletId: 'wal-cash',
-        title: 'ATM Withdrawal',
-        categoryId: 'cat-balance-correction',
-        date: dateStr,
-        time: timeStr,
-        note: '[Auto SMS · Meezan]',
-        createdAt,
-        skipIfSelfTransferCredit: false,
-      };
+      return buildAtmWithdrawalTx_('wal-meezan', '[Auto SMS · Meezan]', amount, dateStr, timeStr, createdAt);
     }
 
     const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+for\s+card|\s+from\s+A\/C|\s+on|\s+via|\s+ref|\s+TID|$)/i);
@@ -935,6 +978,38 @@ function parseSms_(sender, text, msgDate) {
   }
 
   return null;
+}
+
+function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, createdAt) {
+  const has1LinkFee = amount > 500 && amount % 500 === 35;
+  const cashAmount = has1LinkFee ? amount - 35 : amount;
+  return {
+    type: 'transfer',
+    amount: cashAmount,
+    walletId,
+    toWalletId: 'wal-cash',
+    title: 'ATM Withdrawal',
+    categoryId: 'cat-balance-correction',
+    date: dateStr,
+    time: timeStr,
+    note: noteTag,
+    createdAt,
+    skipIfSelfTransferCredit: false,
+    feeTx: has1LinkFee
+      ? {
+          type: 'expense',
+          amount: 35,
+          walletId,
+          toWalletId: null,
+          title: '1Link Off-Us ATM Fee',
+          categoryId: 'cat-bills---fees',
+          date: dateStr,
+          time: timeStr,
+          note: noteTag,
+          createdAt,
+        }
+      : null,
+  };
 }
 
 function hasDuplicateTx_(parsed) {
