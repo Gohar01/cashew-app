@@ -854,7 +854,7 @@ function parseSms_(sender, text, msgDate) {
         walletId: 'wal-habib-metropolitan',
         toWalletId: null,
         title: '1Link Off-Us ATM Fee Reversal',
-        categoryId: 'cat-income',
+        categoryId: 'cat-balance-correction',
         date: dateStr,
         time: timeStr,
         note: '[Auto SMS · HabibMetro]',

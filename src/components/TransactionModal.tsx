@@ -106,7 +106,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const toWallet = wallets.find((w) => w.id === toWalletId);
   const debtType = getDebtTransferType(fromWallet, toWallet);
 
-  const filteredCategories = categories.filter((c) => c.type === (type === 'income' ? 'income' : 'expense'));
+  const filteredCategories = categories.filter(
+    (c) => c.type === (type === 'income' ? 'income' : 'expense') || c.id === 'cat-balance-correction'
+  );
   const selectedCategory = categories.find((c) => c.id === categoryId) || filteredCategories[0];
 
   const categoryOptions = useMemo<SearchableSelectOption[]>(() => {
