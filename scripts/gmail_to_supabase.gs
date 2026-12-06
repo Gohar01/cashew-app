@@ -127,7 +127,7 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
           walletId,
           toWalletId: null,
           title: '1Link Off-Us ATM Fee',
-          categoryId: 'cat-bills---fees',
+          categoryId: 'cat-balance-correction',
           date: dateStr,
           time: timeStr,
           note: noteTag,
@@ -380,7 +380,7 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
           walletId,
           toWalletId: null,
           title: '1Link Off-Us ATM Fee',
-          categoryId: 'cat-bills---fees',
+          categoryId: 'cat-balance-correction',
           date: dateStr,
           time: timeStr,
           note: noteTag,
@@ -843,6 +843,26 @@ function parseSms_(sender, text, msgDate) {
 
     const toMatch = body.match(/(?:sent to|paid to)\s+([^\.\r\n]+?)(?:\s+from|\s+on|\s+via|$)/i);
     const fromMatch = body.match(/(?:received from)\s+([^\.\r\n]+?)(?:\s+in|\s+on|\s+via|$)/i);
+    const is1LinkReversal =
+      isReceived &&
+      (/\b(1\s*link|off[\s-]*us|atm\s*(?:fee|charge|reversal|refund)|fee\s*reversal|reversal|cashback)\b/i.test(body) ||
+        (!fromMatch && amount > 0 && amount <= 350 && amount % 35 === 0));
+    if (is1LinkReversal) {
+      return {
+        type: 'income',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: null,
+        title: '1Link Off-Us ATM Fee Reversal',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
     const debitedMatch = body.match(/\bdebited\s*\/?\s*([^\r\n]+)/i);
     const title = isSent
       ? (toMatch
@@ -1002,7 +1022,7 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
           walletId,
           toWalletId: null,
           title: '1Link Off-Us ATM Fee',
-          categoryId: 'cat-bills---fees',
+          categoryId: 'cat-balance-correction',
           date: dateStr,
           time: timeStr,
           note: noteTag,
