@@ -883,7 +883,7 @@ function parseSms_(sender, text, msgDate) {
       time: timeStr,
       note: '[Auto SMS · HabibMetro]',
       createdAt,
-      skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
+      skipIfSelfTransferCredit: isReceived,
     };
   }
 
@@ -913,7 +913,7 @@ function parseSms_(sender, text, msgDate) {
       time: timeStr,
       note: '[Auto SMS · Meezan]',
       createdAt,
-      skipIfSelfTransferCredit: isReceived && /GOHAR\s+REHMAN/i.test(body),
+      skipIfSelfTransferCredit: isReceived,
     };
   }
 
