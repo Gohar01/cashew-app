@@ -770,18 +770,31 @@ function parseSms_(sender, text, msgDate) {
       };
     }
 
+    if (isSent && /\b(switch\s+withdrawal|atm\s+withdrawal|cash\s+withdrawal)\b/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: 'wal-cash',
+        title: 'ATM Withdrawal',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
     const toMatch = body.match(/(?:sent to|paid to)\s+([^\.\r\n]+?)(?:\s+from|\s+on|\s+via|$)/i);
     const fromMatch = body.match(/(?:received from)\s+([^\.\r\n]+?)(?:\s+in|\s+on|\s+via|$)/i);
-    const switchMatch = body.match(/Switch\s+Withdrawal\s+([^\r\n]+)/i);
     const debitedMatch = body.match(/\bdebited\s*\/?\s*([^\r\n]+)/i);
     const title = isSent
-      ? (switchMatch
-          ? 'ATM Withdrawal · ' + cleanMerchant_(switchMatch[1])
-          : toMatch
-            ? 'Sent to ' + cleanMerchant_(toMatch[1])
-            : debitedMatch
-              ? cleanMerchant_(debitedMatch[1])
-              : 'HabibMetro Debit')
+      ? (toMatch
+          ? 'Sent to ' + cleanMerchant_(toMatch[1])
+          : debitedMatch
+            ? cleanMerchant_(debitedMatch[1])
+            : 'HabibMetro Debit')
       : (fromMatch ? 'Received from ' + cleanMerchant_(fromMatch[1]) : 'HabibMetro Credit');
 
     return {
@@ -804,6 +817,22 @@ function parseSms_(sender, text, msgDate) {
     const isReceived = /\b(credited|received|deposited)\b/i.test(body);
     const isSent = /\b(debited|spent|withdrawn|sent|paid|purchased|charged)\b/i.test(body);
     if (!isSent && !isReceived) return null;
+
+    if (isSent && /\b(switch\s+withdrawal|atm\s+withdrawal|cash\s+withdrawal|withdrawn\b.*\batm|atm\b.*\bwithdrawn)\b/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-meezan',
+        toWalletId: 'wal-cash',
+        title: 'ATM Withdrawal',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · Meezan]',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
 
     const atMatch = body.match(/\b(?:at|to|from)\s+([^\.\r\n]+?)(?:\s+for\s+card|\s+from\s+A\/C|\s+on|\s+via|\s+ref|\s+TID|$)/i);
     const title = isReceived
