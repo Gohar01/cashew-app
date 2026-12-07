@@ -203,21 +203,27 @@ function parseHabibMetro_(subject, body, msgDate) {
   const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
   if (!amount || isNaN(amount)) return null;
 
-  const isSent = /\bsent to\b/i.test(body) || /debited/i.test(body);
+  const isBillPayment = /bill\s+payment/i.test(subject) || /Amount\s+Paid\s*:/i.test(body);
+  const isSent = isBillPayment || /\bsent to\b/i.test(body) || /debited/i.test(body);
   const isReceived = /\breceived from\b/i.test(body) || /credited/i.test(body);
   if (!isSent && !isReceived) return null;
 
   const dtYmdMatch = body.match(/Date\s*&\s*Time\s*:\s*(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/i);
   const dtDmyMatch = body.match(/\bon\s+(\d{2}-[A-Za-z]{3}-\d{4})\s+(\d{2}:\d{2})/i);
+  const dtMdyMatch = body.match(/Date\s*&\s*Time\s*:\s*([A-Za-z]{3}\s+\d{1,2}\s+\d{4})\s+(\d{2}:\d{2})/i);
   const dateStr = dtYmdMatch
     ? dtYmdMatch[1]
     : dtDmyMatch
     ? parseDmyDate_(dtDmyMatch[1])
+    : dtMdyMatch
+    ? parseMdyDate_(dtMdyMatch[1])
     : formatDateYmd_(msgDate);
   const timeStr = dtYmdMatch
     ? dtYmdMatch[2]
     : dtDmyMatch
     ? dtDmyMatch[2]
+    : dtMdyMatch
+    ? dtMdyMatch[2]
     : formatTimeHm_(msgDate);
 
   const txCreatedAt = parseKarachiTimestamp_(dateStr, timeStr, msgDate.getTime());
@@ -253,6 +259,27 @@ function parseHabibMetro_(subject, body, msgDate) {
       date: dateStr,
       time: timeStr,
       note: '[Auto Gmail · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Mutual Funds',
+      createdAt: txCreatedAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
+
+  if (isBillPayment) {
+    const companyMatch = body.match(/Utility\s+Company\s*:\s*([^\r\n]+)/i);
+    const consumerMatch = body.match(/Consumer\s+Name\s*:\s*([^\r\n]+)/i);
+    const company = companyMatch ? cleanMerchant_(companyMatch[1]) : '';
+    const consumer = consumerMatch ? cleanMerchant_(consumerMatch[1]) : '';
+    const billTitle = (company ? company + ' Bill' : 'Bill Payment') + (consumer ? ' (' + consumer + ')' : '');
+    return {
+      type: 'expense',
+      amount,
+      walletId: 'wal-habib-metropolitan',
+      toWalletId: null,
+      title: billTitle,
+      categoryId: 'cat-bills---fees',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · HabibMetro]',
       createdAt: txCreatedAt,
       skipIfSelfTransferCredit: false,
     };
@@ -425,6 +452,27 @@ function parseEasyPaisa_(subject, body, msgDate) {
     /GOHAR\s+REHMAN/i.test(senderName) ||
     /Mobile Package/i.test(txTypeLabel) ||
     /Mobile Bundle/i.test(subject);
+
+  if (isBillPayment) {
+    const companyMatch = body.match(/Utility\s+Company\s*:\s*([^\r\n]+)/i);
+    const consumerMatch = body.match(/Consumer\s+Name\s*:\s*([^\r\n]+)/i);
+    const company = companyMatch ? cleanMerchant_(companyMatch[1]) : '';
+    const consumer = consumerMatch ? cleanMerchant_(consumerMatch[1]) : '';
+    const billTitle = (company ? company + ' Bill' : 'Bill Payment') + (consumer ? ' (' + consumer + ')' : '');
+    return {
+      type: 'expense',
+      amount,
+      walletId: 'wal-habib-metropolitan',
+      toWalletId: null,
+      title: billTitle,
+      categoryId: 'cat-bills---fees',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · HabibMetro]',
+      createdAt: txCreatedAt,
+      skipIfSelfTransferCredit: false,
+    };
+  }
 
   let title = subject;
   if (pkgMatch) {
@@ -691,6 +739,13 @@ function parseDmyDate_(dmy) {
   const parts = dmy.split('-');
   if (parts.length !== 3) return '';
   return parts[2] + '-' + (months[parts[1].toLowerCase()] || '01') + '-' + parts[0].padStart(2, '0');
+}
+
+function parseMdyDate_(mdy) {
+  const months = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+  const parts = mdy.trim().split(/\s+/);
+  if (parts.length !== 3) return '';
+  return parts[2] + '-' + (months[parts[0].toLowerCase()] || '01') + '-' + parts[1].padStart(2, '0');
 }
 
 function formatDateYmd_(d) {
