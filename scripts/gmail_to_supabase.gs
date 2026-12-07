@@ -65,7 +65,7 @@ function syncBankEmails() {
           continue;
         }
 
-        if (hasDuplicateTx_(parsed)) {
+        if (hasDuplicateTx_(parsed, 'tx-sms-')) {
           syncedAny = true;
           continue;
         }
@@ -749,7 +749,7 @@ function doPost(e) {
       return jsonResponse_({ ok: true, skipped: true, reason: 'Self-transfer credit already recorded' });
     }
 
-    if (hasDuplicateTx_(parsed)) {
+    if (hasDuplicateTx_(parsed, 'tx-gmail-')) {
       return jsonResponse_({ ok: true, skipped: true, reason: 'Duplicate transaction already exists' });
     }
 
@@ -1032,8 +1032,8 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
   };
 }
 
-function hasDuplicateTx_(parsed) {
-  const url =
+function hasDuplicateTx_(parsed, idPrefix) {
+  let url =
     SUPABASE_URL +
     '/rest/v1/transactions?select=id,time,created_at&wallet_id=eq.' +
     encodeURIComponent(parsed.walletId) +
@@ -1042,6 +1042,9 @@ function hasDuplicateTx_(parsed) {
     '&date=eq.' +
     parsed.date +
     '&deleted_at=is.null';
+  if (idPrefix) {
+    url += '&id=like.' + encodeURIComponent(idPrefix + '*');
+  }
   const res = UrlFetchApp.fetch(url, { method: 'get', headers: supabaseHeaders_(), muteHttpExceptions: true });
   if (res.getResponseCode() !== 200) return false;
   const rows = JSON.parse(res.getContentText());
