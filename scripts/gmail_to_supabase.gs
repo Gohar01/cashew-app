@@ -65,7 +65,7 @@ function syncBankEmails() {
           continue;
         }
 
-        if (hasDuplicateTx_(parsed, 'tx-sms-')) {
+        if (hasDuplicateTx_(parsed)) {
           syncedAny = true;
           continue;
         }
