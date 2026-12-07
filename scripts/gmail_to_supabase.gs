@@ -27,57 +27,66 @@ const SMS_WEBHOOK_SECRET = 'cashew-sms-2026';
 const MIN_SYNC_DATE = '2026-12-01';
 
 function syncBankEmails() {
-  const label = getOrCreateLabel_(SYNCED_LABEL_NAME);
-  const query =
-    '(from:no-reply@meezanbank.com OR from:eService@habibmetro.com OR from:service@nayapay.com OR from:e.statement@telenorbank.pk OR from:cardalerts@psofuelink.com) ' +
-    '-label:' + SYNCED_LABEL_NAME + ' ' +
-    '-subject:"Login Alert" -subject:"Log In Alert" after:' + MIN_SYNC_DATE;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return;
+  try {
+    const label = getOrCreateLabel_(SYNCED_LABEL_NAME);
+    const query =
+      '(from:no-reply@meezanbank.com OR from:eService@habibmetro.com OR from:service@nayapay.com OR from:e.statement@telenorbank.pk OR from:cardalerts@psofuelink.com) ' +
+      '-label:' + SYNCED_LABEL_NAME + ' ' +
+      '-subject:"Login Alert" -subject:"Log In Alert" after:' + MIN_SYNC_DATE;
 
-  const threads = GmailApp.search(query, 0, 50);
-  if (threads.length === 0) return;
+    const threads = GmailApp.search(query, 0, 50);
+    if (threads.length === 0) return;
 
-  for (let i = threads.length - 1; i >= 0; i--) {
-    const thread = threads[i];
-    const messages = thread.getMessages();
+    const seenInRun = {};
+    for (let i = threads.length - 1; i >= 0; i--) {
+      const thread = threads[i];
+      const messages = thread.getMessages();
 
-    let syncedAny = false;
-    for (const msg of messages) {
-      const parsedRaw = parseBankEmail_(msg);
-      if (!parsedRaw) {
-        continue;
+      let syncedAny = false;
+      for (const msg of messages) {
+        const parsedRaw = parseBankEmail_(msg);
+        if (!parsedRaw) {
+          continue;
+        }
+
+        const items = Array.isArray(parsedRaw) ? parsedRaw : [parsedRaw];
+        for (const parsed of items) {
+          const txId = 'tx-gmail-' + msg.getId() + (parsed.subId ? '-' + parsed.subId : '');
+          const runKey = parsed.walletId + '|' + parsed.amount + '|' + parsed.date + '|' + parsed.time;
+          if (seenInRun[runKey] || txExistsInSupabase_(txId)) {
+            syncedAny = true;
+            continue;
+          }
+
+          if (parsed.date < MIN_SYNC_DATE) {
+            continue;
+          }
+
+          // If this is the credit side of a self-transfer already recorded from the sending bank, skip duplicate
+          if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
+            syncedAny = true;
+            continue;
+          }
+
+          if (hasDuplicateTx_(parsed)) {
+            syncedAny = true;
+            continue;
+          }
+
+          insertTransactionAndUpdateBalance_(txId, parsed);
+          seenInRun[runKey] = true;
+          syncedAny = true;
+        }
       }
 
-      const items = Array.isArray(parsedRaw) ? parsedRaw : [parsedRaw];
-      for (const parsed of items) {
-        const txId = 'tx-gmail-' + msg.getId() + (parsed.subId ? '-' + parsed.subId : '');
-        if (txExistsInSupabase_(txId)) {
-          syncedAny = true;
-          continue;
-        }
-
-        if (parsed.date < MIN_SYNC_DATE) {
-          continue;
-        }
-
-        // If this is the credit side of a self-transfer already recorded from the sending bank, skip duplicate
-        if (parsed.skipIfSelfTransferCredit && hasRecentSelfTransfer_(parsed)) {
-          syncedAny = true;
-          continue;
-        }
-
-        if (hasDuplicateTx_(parsed)) {
-          syncedAny = true;
-          continue;
-        }
-
-        insertTransactionAndUpdateBalance_(txId, parsed);
-        syncedAny = true;
+      if (syncedAny) {
+        thread.addLabel(label);
       }
     }
-
-    if (syncedAny) {
-      thread.addLabel(label);
-    }
+  } finally {
+    lock.releaseLock();
   }
 }
 
@@ -845,7 +854,7 @@ function parseSms_(sender, text, msgDate) {
     const fromMatch = body.match(/(?:received from)\s+([^\.\r\n]+?)(?:\s+in|\s+on|\s+via|$)/i);
     const is1LinkReversal =
       isReceived &&
-      (/\b(1\s*link|off[\s-]*us|atm\s*(?:fee|charge|reversal|refund)|fee\s*reversal|reversal|cashback)\b/i.test(body) ||
+      (/\b(1\s*link|off[\s-]*us|atm\s*(?:fee|charge|reversal|refund)|fee\s*reversal)\b/i.test(body) ||
         (!fromMatch && amount > 0 && amount <= 350 && amount % 35 === 0));
     if (is1LinkReversal) {
       return {
@@ -854,6 +863,22 @@ function parseSms_(sender, text, msgDate) {
         walletId: 'wal-habib-metropolitan',
         toWalletId: null,
         title: '1Link Off-Us ATM Fee Reversal',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
+
+    if (isReceived && /\b(reversal|refund)\b/i.test(body)) {
+      return {
+        type: 'income',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: null,
+        title: 'Transaction Reversal',
         categoryId: 'cat-balance-correction',
         date: dateStr,
         time: timeStr,
