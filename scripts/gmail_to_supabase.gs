@@ -545,7 +545,7 @@ function parsePsoRows_(msg) {
       walletId: 'wal-pso-fuel-card',
       toWalletId: null,
       title: isCredit ? 'Top Up' : isFuel ? 'Bike Fuel' : product + ' from PSO',
-      categoryId: isCredit ? 'cat-income' : isFuel ? 'cat-fuel' : 'cat-bike-maintenance',
+      categoryId: isCredit ? 'cat-balance-correction' : isFuel ? 'cat-fuel' : 'cat-bike-maintenance',
       date: dateStr,
       time: timeStr,
       note:
