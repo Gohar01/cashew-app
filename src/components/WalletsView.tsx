@@ -947,21 +947,36 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                       </div>
 
                       {/* Parent bank link & monthly note */}
-                      <div className="space-y-1">
-                        <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200/70 text-[11px] text-slate-600 flex items-center gap-1">
-                          <Landmark size={11} className="text-slate-400 shrink-0" />
-                          <span className="truncate">
-                            Kept in <strong>{parentWallet.name}</strong>
-                          </span>
-                        </div>
+                      {(() => {
+                        const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
+                        const inCash = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) : 0;
+                        const hasSplit = inCash > 0 && !isNaN(inCash);
+                        const inParent = hasSplit ? Math.round((wallet.balance - inCash) * 100) / 100 : wallet.balance;
+                        return (
+                          <div className="space-y-1">
+                            <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200/70 text-[11px] text-slate-600 flex items-center gap-1">
+                              <Landmark size={11} className="text-slate-400 shrink-0" />
+                              <span className="truncate">
+                                Kept in <strong>{parentWallet.name}{hasSplit ? ' & Cash' : ''}</strong>
+                              </span>
+                            </div>
 
-                        {wallet.monthlyNote && (
-                          <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
-                            <Calendar size={10} className="text-amber-600 shrink-0" />
-                            <span>{wallet.monthlyNote}</span>
+                            {hasSplit ? (
+                              <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
+                                <Calendar size={10} className="text-amber-600 shrink-0" />
+                                <span>
+                                  {currencySymbol}{inParent.toLocaleString('en-US')} in {parentWallet.name} · {currencySymbol}{inCash.toLocaleString('en-US')} in Cash
+                                </span>
+                              </div>
+                            ) : wallet.monthlyNote ? (
+                              <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
+                                <Calendar size={10} className="text-amber-600 shrink-0" />
+                                <span>{wallet.monthlyNote}</span>
+                              </div>
+                            ) : null}
                           </div>
-                        )}
-                      </div>
+                        );
+                      })()}
                     </div>
                   ) : nayaPayInfo.isNayaPay ? (
                     /* NayaPay: Actual vs Should-Be (Business-only) Balance */
