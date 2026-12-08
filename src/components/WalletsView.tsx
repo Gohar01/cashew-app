@@ -106,6 +106,38 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     return map;
   }, [transactions]);
 
+  const getCharityInfo = (
+    wallet: Wallet
+  ): {
+    isCharity: boolean;
+    inMeezan: number;
+    inCashBase: number;
+    cashSpent: number;
+    cashNet: number;
+    totalBalance: number;
+  } => {
+    const isCharity = wallet.id === 'wal-charity';
+    if (!isCharity) {
+      return { isCharity: false, inMeezan: 0, inCashBase: 0, cashSpent: 0, cashNet: 0, totalBalance: wallet.balance };
+    }
+    const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
+    const inCashBase = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) || 0 : 0;
+    const inMeezan = Math.round((wallet.balance - inCashBase) * 100) / 100;
+    const cashSpent = transactions
+      .filter(
+        (t) =>
+          !t.deletedAt &&
+          t.type === 'expense' &&
+          t.categoryId === 'cat-charity' &&
+          t.walletId !== 'wal-charity' &&
+          (t.date || '') >= '2026-12-01'
+      )
+      .reduce((acc, t) => acc + t.amount, 0);
+    const cashNet = Math.round((inCashBase - cashSpent) * 100) / 100;
+    const totalBalance = Math.round((cashNet + inMeezan) * 100) / 100;
+    return { isCharity: true, inMeezan, inCashBase, cashSpent, cashNet, totalBalance };
+  };
+
   // Helper: sum any "Pending Rs <amount> from <WalletName>" or "<amount> in <WalletName>" in other wallets' monthlyNotes
   const getPendingHeldDetails = (wallet: Wallet): { total: number; labels: string[] } => {
     const escapedName = wallet.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -115,6 +147,15 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
     );
     return wallets.reduce<{ total: number; labels: string[] }>(
       (acc, w) => {
+        if (w.id === 'wal-charity' && wallet.id === 'wal-cash') {
+          const cInfo = getCharityInfo(w);
+          if (cInfo.cashNet !== 0) {
+            acc.total += cInfo.cashNet;
+            const sign = cInfo.cashNet < 0 ? '-' : '';
+            acc.labels.push(`${w.name} (${sign}${currencySymbol}${Math.abs(cInfo.cashNet).toLocaleString('en-US')})`);
+          }
+          return acc;
+        }
         if (!w.monthlyNote) return acc;
         const m = w.monthlyNote.match(regex);
         if (!m) return acc;
@@ -174,38 +215,6 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
   };
 
   // Helper: for Zakat wallet, track Zakat Payable (217,842) minus all Zakat transactions from 2025-07-16 (25-26 start)
-  const getCharityInfo = (
-    wallet: Wallet
-  ): {
-    isCharity: boolean;
-    inMeezan: number;
-    inCashBase: number;
-    cashSpent: number;
-    cashNet: number;
-    totalBalance: number;
-  } => {
-    const isCharity = wallet.id === 'wal-charity';
-    if (!isCharity) {
-      return { isCharity: false, inMeezan: 0, inCashBase: 0, cashSpent: 0, cashNet: 0, totalBalance: wallet.balance };
-    }
-    const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
-    const inCashBase = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) || 0 : 0;
-    const inMeezan = Math.round((wallet.balance - inCashBase) * 100) / 100;
-    const cashSpent = transactions
-      .filter(
-        (t) =>
-          !t.deletedAt &&
-          t.type === 'expense' &&
-          t.categoryId === 'cat-charity' &&
-          t.walletId !== 'wal-charity' &&
-          (t.date || '') >= '2026-12-01'
-      )
-      .reduce((acc, t) => acc + t.amount, 0);
-    const cashNet = Math.round((inCashBase - cashSpent) * 100) / 100;
-    const totalBalance = Math.round((cashNet + inMeezan) * 100) / 100;
-    return { isCharity: true, inMeezan, inCashBase, cashSpent, cashNet, totalBalance };
-  };
-
   const getZakatInfo = (
     wallet: Wallet
   ): {
@@ -774,7 +783,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
             const { actualBalance, linkedWallets } = getActualPhysicalBalance(wallet);
             const hasLinkedAccounts = linkedWallets.length > 0;
             const pendingHeldDetails = !hasLinkedAccounts ? getPendingHeldDetails(wallet) : { total: 0, labels: [] };
-            const showCombinedCard = hasLinkedAccounts || pendingHeldDetails.total > 0;
+            const showCombinedCard = hasLinkedAccounts || pendingHeldDetails.total !== 0;
             const nayaPayInfo = getNayaPayBalanceInfo(wallet);
 
             // Check if this wallet is a sub-account of a parent (e.g. Dad, Extra, MCF, MIACF, MFPF, etc.)
@@ -930,9 +939,10 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                           </span>
                           <span>Physical</span>
                         </div>
-                        <div className="text-lg font-black text-emerald-800 tracking-tight">
+                        <div className={`text-lg font-black tracking-tight ${actualBalance < 0 ? 'text-rose-600' : 'text-emerald-800'}`}>
+                          {actualBalance < 0 ? '-' : ''}
                           {currencySymbol}
-                          {actualBalance.toLocaleString('en-US', {
+                          {Math.abs(actualBalance).toLocaleString('en-US', {
                             minimumFractionDigits: 2,
                             maximumFractionDigits: 2,
                           })}
@@ -1253,7 +1263,7 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                         </>
                       ) : (
                         <>
-                          {getPendingHeldInWallet(activeDetailWallet) > 0 && (
+                          {getPendingHeldInWallet(activeDetailWallet) !== 0 && (
                             <span className="text-xs sm:text-sm font-extrabold text-emerald-700">
                               Actual in Hand: {currencySymbol}
                               {getActualPhysicalBalance(activeDetailWallet).actualBalance.toLocaleString('en-US', {
