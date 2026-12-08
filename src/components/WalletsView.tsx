@@ -174,6 +174,38 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
   };
 
   // Helper: for Zakat wallet, track Zakat Payable (217,842) minus all Zakat transactions from 2025-07-16 (25-26 start)
+  const getCharityInfo = (
+    wallet: Wallet
+  ): {
+    isCharity: boolean;
+    inMeezan: number;
+    inCashBase: number;
+    cashSpent: number;
+    cashNet: number;
+    totalBalance: number;
+  } => {
+    const isCharity = wallet.id === 'wal-charity';
+    if (!isCharity) {
+      return { isCharity: false, inMeezan: 0, inCashBase: 0, cashSpent: 0, cashNet: 0, totalBalance: wallet.balance };
+    }
+    const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
+    const inCashBase = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) || 0 : 0;
+    const inMeezan = Math.round((wallet.balance - inCashBase) * 100) / 100;
+    const cashSpent = transactions
+      .filter(
+        (t) =>
+          !t.deletedAt &&
+          t.type === 'expense' &&
+          t.categoryId === 'cat-charity' &&
+          t.walletId !== 'wal-charity' &&
+          (t.date || '') >= '2026-12-01'
+      )
+      .reduce((acc, t) => acc + t.amount, 0);
+    const cashNet = Math.round((inCashBase - cashSpent) * 100) / 100;
+    const totalBalance = Math.round((cashNet + inMeezan) * 100) / 100;
+    return { isCharity: true, inMeezan, inCashBase, cashSpent, cashNet, totalBalance };
+  };
+
   const getZakatInfo = (
     wallet: Wallet
   ): {
@@ -406,7 +438,12 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
         (t) =>
           allowedWalletIds.has(t.walletId) ||
           (t.toWalletId && allowedWalletIds.has(t.toWalletId)) ||
-          (allowedWalletIds.has('wal-meezan') && isEnvelopeCompensationTx(t))
+          (allowedWalletIds.has('wal-meezan') && isEnvelopeCompensationTx(t)) ||
+          (selectedWalletId === 'wal-charity' &&
+            !t.deletedAt &&
+            t.type === 'expense' &&
+            t.categoryId === 'cat-charity' &&
+            (t.date || '') >= '2026-12-01')
       )
       .sort(compareTransactionsDesc);
   }, [transactions, selectedWalletId, includeLinkedSubAccounts, activeDetailWallet, activeLinkedWallets]);
@@ -932,36 +969,48 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                       </div>
                     </div>
                   ) : parentWallet ? (
-                    /* Sub-account (e.g. Dad, Extra, Emergency Fund, TBI Tenders) belonging to physical bank */
-                    <div className="space-y-1.5 my-2">
-                      <div
-                        className={`text-xl font-black ${
-                          isNegative ? 'text-rose-600' : 'text-slate-900'
-                        }`}
-                      >
-                        {currencySymbol}
-                        {wallet.balance.toLocaleString('en-US', {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
-                      </div>
+                    /* Sub-account (e.g. Dad, Extra, Emergency Fund, TBI Tenders, Charity) belonging to physical bank */
+                    (() => {
+                      const charityInfo = getCharityInfo(wallet);
+                      const displayBal = charityInfo.isCharity ? charityInfo.totalBalance : wallet.balance;
+                      const isSubNegative = displayBal < 0;
+                      const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
+                      const inCash = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) : 0;
+                      const hasSplit = inCash > 0 && !isNaN(inCash);
+                      const inParent = hasSplit ? Math.round((wallet.balance - inCash) * 100) / 100 : wallet.balance;
 
-                      {/* Parent bank link & monthly note */}
-                      {(() => {
-                        const cashMatch = wallet.monthlyNote?.match(/([\d,]+(?:\.\d+)?)\s+in\s+Cash\b/i);
-                        const inCash = cashMatch ? parseFloat(cashMatch[1].replace(/,/g, '')) : 0;
-                        const hasSplit = inCash > 0 && !isNaN(inCash);
-                        const inParent = hasSplit ? Math.round((wallet.balance - inCash) * 100) / 100 : wallet.balance;
-                        return (
+                      return (
+                        <div className="space-y-1.5 my-2">
+                          <div
+                            className={`text-xl font-black ${
+                              isSubNegative ? 'text-rose-600' : 'text-slate-900'
+                            }`}
+                          >
+                            {displayBal < 0 ? '-' : ''}
+                            {currencySymbol}
+                            {Math.abs(displayBal).toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </div>
+
+                          {/* Parent bank link & monthly note */}
                           <div className="space-y-1">
                             <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200/70 text-[11px] text-slate-600 flex items-center gap-1">
                               <Landmark size={11} className="text-slate-400 shrink-0" />
                               <span className="truncate">
-                                Kept in <strong>{parentWallet.name}{hasSplit ? ' & Cash' : ''}</strong>
+                                Kept in <strong>{parentWallet.name}{hasSplit || charityInfo.isCharity ? ' & Cash' : ''}</strong>
                               </span>
                             </div>
 
-                            {hasSplit ? (
+                            {charityInfo.isCharity ? (
+                              <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
+                                <Calendar size={10} className="text-amber-600 shrink-0" />
+                                <span>
+                                  Meezan: {currencySymbol}{charityInfo.inMeezan.toLocaleString('en-US')} · Cash: {charityInfo.cashNet < 0 ? '-' : ''}{currencySymbol}{Math.abs(charityInfo.cashNet).toLocaleString('en-US')} ({charityInfo.inCashBase.toLocaleString('en-US')} - {charityInfo.cashSpent.toLocaleString('en-US')})
+                                </span>
+                              </div>
+                            ) : hasSplit ? (
                               <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
                                 <Calendar size={10} className="text-amber-600 shrink-0" />
                                 <span>
@@ -975,9 +1024,9 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               </div>
                             ) : null}
                           </div>
-                        );
-                      })()}
-                    </div>
+                        </div>
+                      );
+                    })()
                   ) : nayaPayInfo.isNayaPay ? (
                     /* NayaPay: Actual vs Should-Be (Business-only) Balance */
                     <div className="space-y-2 my-2">
