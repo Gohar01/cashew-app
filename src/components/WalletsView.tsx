@@ -387,12 +387,13 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
         const linkedWNames = (wallet.linkedAccountIds || [])
           .map((id) => walletMap.get(id)?.name.toLowerCase() || '')
           .join(' ');
+        const heldNames = getPendingHeldDetails(wallet).labels.join(' ').toLowerCase();
 
         const matchName = wallet.name.toLowerCase().includes(q);
         const matchType = wallet.type.toLowerCase().includes(q);
         const matchMonthly = wallet.monthlyNote?.toLowerCase().includes(q);
         const matchParent = parentW?.name.toLowerCase().includes(q);
-        const matchLinked = linkedWNames.includes(q);
+        const matchLinked = linkedWNames.includes(q) || heldNames.includes(q);
 
         if (!matchName && !matchType && !matchMonthly && !matchParent && !matchLinked) {
           return false;
