@@ -1007,7 +1007,14 @@ export const WalletsView: React.FC<WalletsViewProps> = ({
                               <div className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/60 truncate flex items-center gap-1">
                                 <Calendar size={10} className="text-amber-600 shrink-0" />
                                 <span>
-                                  Meezan: {currencySymbol}{charityInfo.inMeezan.toLocaleString('en-US')} · Cash: {charityInfo.cashNet < 0 ? '-' : ''}{currencySymbol}{Math.abs(charityInfo.cashNet).toLocaleString('en-US')} ({charityInfo.inCashBase.toLocaleString('en-US')} - {charityInfo.cashSpent.toLocaleString('en-US')})
+                                  Meezan:{' '}
+                                  <span className={charityInfo.inMeezan < 0 ? 'text-rose-600' : ''}>
+                                    {charityInfo.inMeezan < 0 ? '-' : ''}{currencySymbol}{Math.abs(charityInfo.inMeezan).toLocaleString('en-US')}
+                                  </span>
+                                  {' · Cash: '}
+                                  <span className={charityInfo.cashNet < 0 ? 'text-rose-600' : ''}>
+                                    {charityInfo.cashNet < 0 ? '-' : ''}{currencySymbol}{Math.abs(charityInfo.cashNet).toLocaleString('en-US')}
+                                  </span>
                                 </span>
                               </div>
                             ) : hasSplit ? (
