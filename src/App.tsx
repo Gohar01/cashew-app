@@ -342,18 +342,9 @@ export function App() {
 
       // Re-calculate affected wallet balances
       if (oldTx) {
-        setWallets((prev) => {
-          const next = prev.map((w) => {
-            let b = w.balance;
-            // Revert old transaction effect
-            b -= getTxBalanceDelta(oldTx, w.id, prev);
-            // Apply new transaction effect
-            b += getTxBalanceDelta(updatedTx, w.id, prev);
-            return { ...w, balance: Math.round(b * 100) / 100 };
-          });
-          persistOrQueue({ type: 'upsert_wallets', wallets: next });
-          return next;
-        });
+        applyWalletDeltas(
+          (w, prev) => getTxBalanceDelta(updatedTx, w.id, prev) - getTxBalanceDelta(oldTx, w.id, prev)
+        );
       }
     } else {
       // Create new
@@ -381,18 +372,25 @@ export function App() {
       persistOrQueue({ type: 'upsert_tx', tx: newTx });
 
       // Adjust wallet balance
-      setWallets((prev) => {
-        const next = prev.map((w) => {
-          const delta = getTxBalanceDelta(newTx, w.id, prev);
-          if (delta !== 0) {
-            return { ...w, balance: Math.round((w.balance + delta) * 100) / 100 };
-          }
-          return w;
-        });
-        persistOrQueue({ type: 'upsert_wallets', wallets: next });
-        return next;
-      });
+      applyWalletDeltas((w, prev) => getTxBalanceDelta(newTx, w.id, prev));
     }
+  };
+
+  const applyWalletDeltas = (computeDelta: (w: Wallet, prev: Wallet[]) => number) => {
+    setWallets((prev) => {
+      const changed: Wallet[] = [];
+      const next = prev.map((w) => {
+        const delta = computeDelta(w, prev);
+        if (delta === 0) return w;
+        const updated = { ...w, balance: Math.round((w.balance + delta) * 100) / 100 };
+        changed.push(updated);
+        return updated;
+      });
+      if (changed.length > 0) {
+        persistOrQueue({ type: 'upsert_wallets', wallets: changed });
+      }
+      return next;
+    });
   };
 
   // Soft delete transaction (moves to Recycle Bin / Trash)
@@ -413,17 +411,7 @@ export function App() {
     persistOrQueue({ type: 'soft_delete_tx', id, deletedAt });
 
     // 2. Reverse wallet balance adjustment
-    setWallets((prev) => {
-      const next = prev.map((w) => {
-        const delta = getTxBalanceDelta(tx, w.id, prev);
-        if (delta !== 0) {
-          return { ...w, balance: Math.round((w.balance - delta) * 100) / 100 };
-        }
-        return w;
-      });
-      persistOrQueue({ type: 'upsert_wallets', wallets: next });
-      return next;
-    });
+    applyWalletDeltas((w, prev) => -getTxBalanceDelta(tx, w.id, prev));
 
     // 3. Show undo toast notification
     if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current);
@@ -453,17 +441,7 @@ export function App() {
     persistOrQueue({ type: 'restore_tx', id });
 
     // 2. Re-apply wallet balance
-    setWallets((prev) => {
-      const next = prev.map((w) => {
-        const delta = getTxBalanceDelta(restoredTx, w.id, prev);
-        if (delta !== 0) {
-          return { ...w, balance: Math.round((w.balance + delta) * 100) / 100 };
-        }
-        return w;
-      });
-      persistOrQueue({ type: 'upsert_wallets', wallets: next });
-      return next;
-    });
+    applyWalletDeltas((w, prev) => getTxBalanceDelta(restoredTx, w.id, prev));
 
     // Clear toast if it was this transaction
     if (toastNotification?.tx.id === id) {
