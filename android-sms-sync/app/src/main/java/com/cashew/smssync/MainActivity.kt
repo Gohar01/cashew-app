@@ -68,6 +68,11 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         maybeRunInitialSync()
+        if (SmsReceiver.getPendingCount(this) > 0) {
+            SmsReceiver.flushPendingQueueAsync(this) {
+                runOnUiThread { updateStatus() }
+            }
+        }
         updateStatus()
     }
 
@@ -103,12 +108,14 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("cashew_sms_prefs", Context.MODE_PRIVATE)
         val last = prefs.getString("last_status", "No bank SMS forwarded yet.")
         val initialSummary = syncNote ?: prefs.getString("initial_sync_summary", "Pending SMS permission...")
+        val pendingCount = SmsReceiver.getPendingCount(this)
+        val pendingLine = if (pendingCount > 0) "\nPending Offline Retry Queue: $pendingCount SMS (auto-syncs when online)\n" else ""
         statusView.text =
             "SMS Permission: $permText\n\n" +
             "OTP Protection: Enabled (OTPs/PINs/logins are ignored on-device)\n" +
             "Allowed Senders: Strictly 8079 & 9355 only\n\n" +
             "First Sync (since Dec 3, 2026 12:00 AM):\n$initialSummary\n\n" +
-            "Last Sync:\n$last\n\n" +
+            "Last Sync:\n$last\n$pendingLine\n" +
             "Note (Android 13+): If SMS permission is greyed out, open App Info -> 3-dots -> Allow restricted settings."
     }
 }

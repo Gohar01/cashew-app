@@ -4,6 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -26,6 +32,9 @@ class SmsReceiver : BroadcastReceiver() {
         )
 
         private val executor = Executors.newSingleThreadExecutor()
+        private val queueLock = Any()
+        private const val PREFS_NAME = "cashew_sms_prefs"
+        private const val PENDING_QUEUE_KEY = "pending_sms_queue"
 
         fun isBankTransactionSms(sender: String, body: String): Boolean {
             if (!ALLOWED_SENDER_REGEX.containsMatchIn(sender.trim())) return false
@@ -36,8 +45,104 @@ class SmsReceiver : BroadcastReceiver() {
         fun postToWebhook(context: Context, sender: String, body: String, timestamp: Long, onDone: ((String) -> Unit)? = null) {
             executor.execute {
                 val statusMsg = sendPayload(context, sender, body, timestamp)
+                if (!statusMsg.startsWith("HTTP 2")) {
+                    enqueuePendingSms(context, sender, body, timestamp)
+                } else {
+                    flushPendingQueue(context)
+                }
                 onDone?.invoke(statusMsg)
             }
+        }
+
+        fun getPendingCount(context: Context): Int {
+            synchronized(queueLock) {
+                val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(PENDING_QUEUE_KEY, "[]") ?: "[]"
+                return try {
+                    JSONArray(raw).length()
+                } catch (_: Exception) {
+                    0
+                }
+            }
+        }
+
+        fun flushPendingQueueAsync(context: Context, onDone: ((Int) -> Unit)? = null) {
+            executor.execute {
+                val remaining = flushPendingQueue(context)
+                onDone?.invoke(remaining)
+            }
+        }
+
+        fun flushPendingQueue(context: Context): Int {
+            synchronized(queueLock) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val raw = prefs.getString(PENDING_QUEUE_KEY, "[]") ?: "[]"
+                val queue = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                if (queue.length() == 0) return 0
+
+                val remaining = JSONArray()
+                for (i in 0 until queue.length()) {
+                    val item = queue.optJSONObject(i) ?: continue
+                    val sender = item.optString("sender", "")
+                    val body = item.optString("message", "")
+                    val timestamp = item.optLong("timestamp", 0L)
+                    if (body.isEmpty()) continue
+
+                    val status = sendPayload(context, sender, body, timestamp)
+                    if (!status.startsWith("HTTP 2")) {
+                        remaining.put(item)
+                    }
+                }
+                prefs.edit().putString(PENDING_QUEUE_KEY, remaining.toString()).apply()
+                return remaining.length()
+            }
+        }
+
+        private fun enqueuePendingSms(context: Context, sender: String, body: String, timestamp: Long) {
+            synchronized(queueLock) {
+                val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val raw = prefs.getString(PENDING_QUEUE_KEY, "[]") ?: "[]"
+                val queue = try {
+                    JSONArray(raw)
+                } catch (_: Exception) {
+                    JSONArray()
+                }
+                for (i in 0 until queue.length()) {
+                    val existing = queue.optJSONObject(i) ?: continue
+                    if (existing.optString("sender") == sender &&
+                        existing.optLong("timestamp") == timestamp &&
+                        existing.optString("message") == body
+                    ) {
+                        schedulePendingSync(context)
+                        return
+                    }
+                }
+                queue.put(JSONObject().apply {
+                    put("sender", sender)
+                    put("message", body)
+                    put("timestamp", timestamp)
+                })
+                prefs.edit().putString(PENDING_QUEUE_KEY, queue.toString()).apply()
+            }
+            schedulePendingSync(context)
+        }
+
+        private fun schedulePendingSync(context: Context) {
+            val constraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val req = OneTimeWorkRequestBuilder<SmsSyncWorker>()
+                .setConstraints(constraints)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "cashew_pending_sms_sync",
+                ExistingWorkPolicy.KEEP,
+                req
+            )
         }
 
         fun syncFromDec3(context: Context, onDone: (String) -> Unit) {
@@ -97,6 +202,7 @@ class SmsReceiver : BroadcastReceiver() {
                             } else if (status.startsWith("HTTP 2")) {
                                 failed++
                             } else {
+                                enqueuePendingSms(context, sender, body, timestamp)
                                 failed++
                             }
                         }
