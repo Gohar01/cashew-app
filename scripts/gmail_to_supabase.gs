@@ -1197,6 +1197,8 @@ function hasDuplicateTx_(parsed, idPrefix) {
     SUPABASE_URL +
     '/rest/v1/transactions?select=id,time,created_at&wallet_id=eq.' +
     encodeURIComponent(parsed.walletId) +
+    '&type=eq.' +
+    encodeURIComponent(parsed.type) +
     '&amount=eq.' +
     parsed.amount +
     '&date=eq.' +
