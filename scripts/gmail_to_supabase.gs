@@ -294,6 +294,23 @@ function parseHabibMetro_(subject, body, msgDate) {
     title = fromMatch ? 'Received from ' + cleanMerchant_(fromMatch[1]) : 'HabibMetro Received';
   }
 
+  if (isReceived && /GOHAR\s+REHMAN/i.test(body) && /Meezan/i.test(body)) {
+    return {
+      type: 'transfer',
+      amount,
+      walletId: 'wal-meezan',
+      toWalletId: 'wal-habib-metropolitan',
+      title: 'Meezan → Habib Metropolitan',
+      categoryId: 'cat-balance-correction',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · HabibMetro]\nTransferred Balance\nMeezan → Habib Metropolitan',
+      createdAt: txCreatedAt,
+      skipIfSelfTransferCredit: false,
+      upgradeSelfDebitFrom: 'wal-meezan',
+    };
+  }
+
   const isSelfCredit = isReceived && /GOHAR\s+REHMAN/i.test(body);
 
   return {
@@ -660,6 +677,9 @@ function hasRecentSelfTransfer_(parsed) {
 }
 
 function insertTransactionAndUpdateBalance_(txId, tx) {
+  if (tx.upgradeSelfDebitFrom) {
+    upgradeExistingSelfDebit_(tx);
+  }
   const payload = {
     id: txId,
     title: tx.title,
@@ -943,6 +963,23 @@ function parseSms_(sender, text, msgDate) {
       };
     }
 
+    if (isReceived && /GOHAR\s+REHMAN/i.test(body) && /Meezan/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-meezan',
+        toWalletId: 'wal-habib-metropolitan',
+        title: 'Meezan → Habib Metropolitan',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]\nTransferred Balance\nMeezan → Habib Metropolitan',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+        upgradeSelfDebitFrom: 'wal-meezan',
+      };
+    }
+
     const debitedMatch = body.match(/\bdebited\s*\/?\s*([^\r\n]+)/i);
     const title = isSent
       ? (toMatch
@@ -972,6 +1009,22 @@ function parseSms_(sender, text, msgDate) {
     const isReceived = /\b(credited|received|deposited)\b/i.test(body);
     const isSent = /\b(debited|spent|withdrawn|sent|paid|purchased|charged)\b/i.test(body);
     if (!isSent && !isReceived) return null;
+
+    if (isSent && /GOHAR\s+REHMAN/i.test(body) && /(habib|hmb|\*4406)/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-meezan',
+        toWalletId: 'wal-habib-metropolitan',
+        title: 'Meezan → Habib Metropolitan',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · Meezan]\nTransferred Balance\nMeezan → Habib Metropolitan',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+      };
+    }
 
     if (isSent && /\b(switch\s+withdrawal|atm\s+withdrawal|cash\s+withdrawal|withdrawn\b.*\batm|atm\b.*\bwithdrawn)\b/i.test(body)) {
       return buildAtmWithdrawalTx_('wal-meezan', '[Auto SMS · Meezan]', amount, dateStr, timeStr, createdAt);
@@ -1110,6 +1163,33 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
         }
       : null,
   };
+}
+
+function upgradeExistingSelfDebit_(tx) {
+  const url =
+    SUPABASE_URL +
+    '/rest/v1/transactions?select=id,created_at&wallet_id=eq.' +
+    encodeURIComponent(tx.upgradeSelfDebitFrom) +
+    '&type=eq.expense&amount=eq.' +
+    tx.amount +
+    '&date=eq.' +
+    tx.date +
+    '&deleted_at=is.null';
+  const res = UrlFetchApp.fetch(url, { method: 'get', headers: supabaseHeaders_(), muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return;
+  const rows = JSON.parse(res.getContentText());
+  if (!Array.isArray(rows) || rows.length === 0) return;
+  const targetMs = tx.createdAt || 0;
+  for (const r of rows) {
+    if (targetMs && r.created_at && Math.abs(Number(r.created_at) - targetMs) > 15 * 60 * 1000) continue;
+    UrlFetchApp.fetch(SUPABASE_URL + '/rest/v1/transactions?id=eq.' + encodeURIComponent(r.id), {
+      method: 'delete',
+      headers: supabaseHeaders_(),
+      muteHttpExceptions: true,
+    });
+    adjustWalletBalance_(tx.upgradeSelfDebitFrom, tx.amount);
+    break;
+  }
 }
 
 function hasDuplicateTx_(parsed, idPrefix) {
