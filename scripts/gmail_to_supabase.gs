@@ -661,10 +661,14 @@ function txExistsInSupabase_(txId) {
 }
 
 function hasRecentSelfTransfer_(parsed) {
+  const toFilter =
+    parsed.walletId === 'wal-meezan'
+      ? '&to_wallet_id=in.(wal-meezan,wal-charity)'
+      : '&to_wallet_id=eq.' + encodeURIComponent(parsed.walletId);
   const url =
     SUPABASE_URL +
-    '/rest/v1/transactions?select=id&type=eq.transfer&to_wallet_id=eq.' +
-    encodeURIComponent(parsed.walletId) +
+    '/rest/v1/transactions?select=id&type=eq.transfer' +
+    toFilter +
     '&amount=eq.' +
     parsed.amount +
     '&date=eq.' +
