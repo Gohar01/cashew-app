@@ -32,7 +32,7 @@ function syncBankEmails() {
   try {
     const label = getOrCreateLabel_(SYNCED_LABEL_NAME);
     const query =
-      '(from:no-reply@meezanbank.com OR from:eService@habibmetro.com OR from:service@nayapay.com OR from:e.statement@telenorbank.pk OR from:cardalerts@psofuelink.com) ' +
+      '(from:no-reply@meezanbank.com OR from:eService@habibmetro.com OR from:service@nayapay.com OR from:e.statement@telenorbank.pk OR from:cardalerts@psofuelink.com OR from:noreply@almeezangroup.com) ' +
       '-label:' + SYNCED_LABEL_NAME + ' ' +
       '-subject:"Login Alert" -subject:"Log In Alert" after:' + MIN_SYNC_DATE;
 
@@ -111,7 +111,41 @@ function parseBankEmail_(msg) {
   if (from.includes('psofuelink.com')) {
     return parsePsoRows_(msg);
   }
+  if (from.includes('almeezangroup.com')) {
+    return parseAlMeezan_(subject, body, msgDate);
+  }
   return null;
+}
+
+function parseAlMeezan_(subject, body, msgDate) {
+  if (!/funds\s+transfer/i.test(subject) && !/Transaction Amount/i.test(body)) return null;
+  const amtMatch = body.match(/Transaction Amount\s*(?:PKR\s*)?([\d,]+(?:\.\d+)?)/i) || body.match(/PKR\s*([\d,]+(?:\.\d+)?)/i);
+  if (!amtMatch) return null;
+  const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
+  if (!amount || isNaN(amount)) return null;
+
+  const dateStr = formatDateYmd_(msgDate);
+  const timeStr = formatTimeHm_(msgDate);
+  const createdAt = parseKarachiTimestamp_(dateStr, timeStr, msgDate.getTime());
+
+  const toHabib = /Habib\s*Metropoli/i.test(body);
+  const toMeezan = /Meezan\s*Bank/i.test(body);
+  const toWalletId = toHabib ? 'wal-habib-metropolitan' : toMeezan ? 'wal-meezan' : null;
+  const toName = toHabib ? 'Habib Metropolitan' : toMeezan ? 'Meezan' : '';
+
+  return {
+    type: toWalletId ? 'transfer' : 'expense',
+    amount,
+    walletId: 'wal-mutual-funds',
+    toWalletId,
+    title: toWalletId ? 'Mutual Funds → ' + toName : 'Al Meezan Transfer',
+    categoryId: 'cat-balance-correction',
+    date: dateStr,
+    time: timeStr,
+    note: toWalletId ? '[Auto Gmail · Al Meezan]\nTransferred Balance\nMutual Funds → ' + toName : '[Auto Gmail · Al Meezan]',
+    createdAt,
+    skipIfSelfTransferCredit: false,
+  };
 }
 
 function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, createdAt) {
