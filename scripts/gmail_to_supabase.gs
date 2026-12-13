@@ -245,6 +245,24 @@ function parseHabibMetro_(subject, body, msgDate) {
     };
   }
 
+  // Detect self-transfer: HabibMetro -> NayaPay
+  if (isSent && /GOHAR\s+REHMAN/i.test(body) && /NayaPay/i.test(body)) {
+    return {
+      type: 'transfer',
+      amount,
+      walletId: 'wal-habib-metropolitan',
+      toWalletId: 'wal-nayapay',
+      title: 'Habib Metropolitan → NayaPay',
+      categoryId: 'cat-balance-correction',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · HabibMetro]\nTransferred Balance\nHabib Metropolitan → NayaPay',
+      createdAt: txCreatedAt,
+      skipIfSelfTransferCredit: false,
+      upgradeSelfCreditTo: 'wal-nayapay',
+    };
+  }
+
   // Detect Mutual Funds purchase via CDC Aggregator (e.g. "MISF - GOHAR REHMAN Central Depository Company")
   if (isSent && /Central Depository Company/i.test(body)) {
     const fundMatch = body.match(/sent to\s+([A-Z0-9-]+)\s*-\s*GOHAR/i);
@@ -404,7 +422,7 @@ function parseNayaPay_(subject, _body, msgDate) {
       time: timeStr,
       note: '[Auto Gmail · NayaPay]',
       createdAt: msgDate.getTime(),
-      skipIfSelfTransferCredit: false,
+      skipIfSelfTransferCredit: /GOHAR\s+REHMAN/i.test(sender),
     };
   }
 
@@ -682,7 +700,10 @@ function hasRecentSelfTransfer_(parsed) {
 
 function insertTransactionAndUpdateBalance_(txId, tx) {
   if (tx.upgradeSelfDebitFrom) {
-    upgradeExistingSelfDebit_(tx);
+    upgradeExistingSelfLeg_(tx, tx.upgradeSelfDebitFrom, 'expense', tx.amount);
+  }
+  if (tx.upgradeSelfCreditTo) {
+    upgradeExistingSelfLeg_(tx, tx.upgradeSelfCreditTo, 'income', -tx.amount);
   }
   const payload = {
     id: txId,
@@ -904,6 +925,23 @@ function parseSms_(sender, text, msgDate) {
         note: '[Auto SMS · HabibMetro]\nTransferred Balance\nHabib Metropolitan → Meezan',
         createdAt,
         skipIfSelfTransferCredit: false,
+      };
+    }
+
+    if (isSent && /GOHAR\s+REHMAN/i.test(body) && /NayaPay/i.test(body)) {
+      return {
+        type: 'transfer',
+        amount,
+        walletId: 'wal-habib-metropolitan',
+        toWalletId: 'wal-nayapay',
+        title: 'Habib Metropolitan → NayaPay',
+        categoryId: 'cat-balance-correction',
+        date: dateStr,
+        time: timeStr,
+        note: '[Auto SMS · HabibMetro]\nTransferred Balance\nHabib Metropolitan → NayaPay',
+        createdAt,
+        skipIfSelfTransferCredit: false,
+        upgradeSelfCreditTo: 'wal-nayapay',
       };
     }
 
@@ -1169,12 +1207,14 @@ function buildAtmWithdrawalTx_(walletId, noteTag, amount, dateStr, timeStr, crea
   };
 }
 
-function upgradeExistingSelfDebit_(tx) {
+function upgradeExistingSelfLeg_(tx, walletId, txType, revertDelta) {
   const url =
     SUPABASE_URL +
     '/rest/v1/transactions?select=id,created_at&wallet_id=eq.' +
-    encodeURIComponent(tx.upgradeSelfDebitFrom) +
-    '&type=eq.expense&amount=eq.' +
+    encodeURIComponent(walletId) +
+    '&type=eq.' +
+    encodeURIComponent(txType) +
+    '&amount=eq.' +
     tx.amount +
     '&date=eq.' +
     tx.date +
@@ -1191,7 +1231,7 @@ function upgradeExistingSelfDebit_(tx) {
       headers: supabaseHeaders_(),
       muteHttpExceptions: true,
     });
-    adjustWalletBalance_(tx.upgradeSelfDebitFrom, tx.amount);
+    adjustWalletBalance_(walletId, revertDelta);
     break;
   }
 }
