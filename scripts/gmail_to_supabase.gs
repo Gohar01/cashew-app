@@ -547,27 +547,6 @@ function parseEasyPaisa_(subject, body, msgDate) {
     /Mobile Package/i.test(txTypeLabel) ||
     /Mobile Bundle/i.test(subject);
 
-  if (isBillPayment) {
-    const companyMatch = body.match(/Utility\s+Company\s*:\s*([^\r\n]+)/i);
-    const consumerMatch = body.match(/Consumer\s+Name\s*:\s*([^\r\n]+)/i);
-    const company = companyMatch ? cleanMerchant_(companyMatch[1]) : '';
-    const consumer = consumerMatch ? cleanMerchant_(consumerMatch[1]) : '';
-    const billTitle = (company ? company + ' Bill' : 'Bill Payment') + (consumer ? ' (' + consumer + ')' : '');
-    return {
-      type: 'expense',
-      amount,
-      walletId: 'wal-habib-metropolitan',
-      toWalletId: null,
-      title: billTitle,
-      categoryId: 'cat-bills---fees',
-      date: dateStr,
-      time: timeStr,
-      note: '[Auto Gmail · HabibMetro]',
-      createdAt: txCreatedAt,
-      skipIfSelfTransferCredit: false,
-    };
-  }
-
   let title = subject;
   if (pkgMatch) {
     title = cleanMerchant_(pkgMatch[1]) + ' (' + pkgMatch[2] + ')';
