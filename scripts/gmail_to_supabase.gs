@@ -380,9 +380,34 @@ function parseHabibMetro_(subject, body, msgDate) {
   };
 }
 
-function parseNayaPay_(subject, _body, msgDate) {
+function parseNayaPay_(subject, body, msgDate) {
   const dateStr = formatDateYmd_(msgDate);
   const timeStr = formatTimeHm_(msgDate);
+
+  // "You paid your NADRA (National Identification System) bill for the month ✅"
+  const paidBillMatch = subject.match(/You paid your\s+(.+?)\s+bill\b/i);
+  if (paidBillMatch) {
+    const amtMatch =
+      body.match(/(?:Total\s+Amount|Amount\s+Paid|Amount)\s*:?\s*(?:PKR|Rs\.?)\s*([\d,]+(?:\.\d+)?)/i) ||
+      body.match(/(?:PKR|Rs\.?)\s*([\d,]+(?:\.\d+)?)/i);
+    if (!amtMatch) return null;
+    const amount = parseFloat(amtMatch[1].replace(/,/g, ''));
+    if (!amount || isNaN(amount)) return null;
+    const biller = cleanMerchant_(paidBillMatch[1]);
+    return {
+      type: 'expense',
+      amount,
+      walletId: 'wal-nayapay',
+      toWalletId: null,
+      title: biller + ' Bill',
+      categoryId: 'cat-bills---fees',
+      date: dateStr,
+      time: timeStr,
+      note: '[Auto Gmail · NayaPay]',
+      createdAt: msgDate.getTime(),
+      skipIfSelfTransferCredit: false,
+    };
+  }
 
   // "You spent Rs. 290.66 at Etsy*Monthly Bill Dublin 1 IE 💳"
   const spentMatch = subject.match(/You spent Rs\.?\s*([\d,]+(?:\.\d+)?)\s+at\s+(.+)/i);
