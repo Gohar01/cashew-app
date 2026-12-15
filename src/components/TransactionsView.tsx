@@ -43,6 +43,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
   const [selectedType, setSelectedType] = useState<string>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [internalWallet, setInternalWallet] = useState<string>('all');
+  const [selectedBudgetMonth, setSelectedBudgetMonth] = useState<string>('all');
   const [reviewOnly, setReviewOnly] = useState(false);
   const [displayLimit, setDisplayLimit] = useState<number>(60);
 
@@ -54,6 +55,15 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
   const walletMap = useMemo(() => new Map(wallets.map((w) => [w.id, w])), [wallets]);
+
+  const budgetMonths = useMemo(() => {
+    const set = new Set<string>();
+    for (const tx of transactions) {
+      const bm = getBudgetMonth(tx);
+      if (bm) set.add(bm);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [transactions]);
 
   // Filter and sort transactions
   const filteredTransactions = useMemo(() => {
@@ -75,13 +85,16 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         // Wallet filter
         if (activeWallet !== 'all' && tx.walletId !== activeWallet) return false;
 
+        // Budget month filter
+        if (selectedBudgetMonth !== 'all' && getBudgetMonth(tx) !== selectedBudgetMonth) return false;
+
         // Auto-sync review filter
         if (reviewOnly && !isAutoReviewPending(tx)) return false;
 
         return true;
       })
       .sort(compareTransactionsDesc);
-  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, reviewOnly, categoryMap, walletMap]);
+  }, [transactions, searchTerm, selectedType, selectedCategory, activeWallet, selectedBudgetMonth, reviewOnly, categoryMap, walletMap]);
 
   const reviewCount = useMemo(
     () => transactions.filter((t) => !t.deletedAt && isAutoReviewPending(t)).length,
@@ -191,6 +204,20 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             ))}
           </select>
 
+          {/* Budget Month Dropdown */}
+          <select
+            value={selectedBudgetMonth}
+            onChange={(e) => setSelectedBudgetMonth(e.target.value)}
+            className="bg-slate-100 border border-slate-200/80 rounded-xl px-2.5 py-1 text-slate-700 font-medium focus:outline-hidden cursor-pointer"
+          >
+            <option value="all">All Budget Months</option>
+            {budgetMonths.map((m) => (
+              <option key={m} value={m}>
+                {formatBudgetMonthLabel(m)}
+              </option>
+            ))}
+          </select>
+
           {/* Needs Review Filter Pill */}
           {reviewCount > 0 && (
             <button
@@ -206,13 +233,14 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           )}
 
           {/* Clear Filters */}
-          {(searchTerm || selectedType !== 'all' || selectedCategory !== 'all' || activeWallet !== 'all' || reviewOnly) && (
+          {(searchTerm || selectedType !== 'all' || selectedCategory !== 'all' || activeWallet !== 'all' || selectedBudgetMonth !== 'all' || reviewOnly) && (
             <button
               onClick={() => {
                 setSearchTerm('');
                 setSelectedType('all');
                 setSelectedCategory('all');
                 setActiveWallet('all');
+                setSelectedBudgetMonth('all');
                 setReviewOnly(false);
               }}
               className="text-amber-600 hover:text-amber-700 font-bold ml-auto cursor-pointer"
