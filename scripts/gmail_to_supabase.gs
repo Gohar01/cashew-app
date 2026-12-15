@@ -279,8 +279,8 @@ function parseHabibMetro_(subject, body, msgDate) {
     };
   }
 
-  // Detect self-transfer: HabibMetro -> NayaPay
-  if (isSent && /GOHAR\s+REHMAN/i.test(body) && /NayaPay/i.test(body)) {
+  // Detect self-transfer: HabibMetro -> NayaPay (including RaastID 03**-***2494)
+  if (isSent && /GOHAR\s+REHMAN/i.test(body) && (/NayaPay/i.test(body) || /2494/.test(body))) {
     return {
       type: 'transfer',
       amount,
@@ -546,6 +546,22 @@ function parseEasyPaisa_(subject, body, msgDate) {
     /GOHAR\s+REHMAN/i.test(senderName) ||
     /Mobile Package/i.test(txTypeLabel) ||
     /Mobile Bundle/i.test(subject);
+
+  if (isOutgoing && (/03112596990/.test(body) || /03112596990/.test(subject) || /Weekly\s+AIO/i.test(body))) {
+    return {
+      type: 'transfer',
+      amount,
+      walletId: 'wal-easypaisa',
+      toWalletId: 'wal-waheed-build',
+      title: 'Waheed Wife Weekly AIO Package',
+      categoryId: 'cat-balance-correction',
+      date: dateStr,
+      time: timeStr,
+      note: '[Loan Given] [Auto Gmail · EasyPaisa]\nTransferred Balance\nEasyPaisa → Waheed Build',
+      createdAt: msgDate.getTime(),
+      skipIfSelfTransferCredit: false,
+    };
+  }
 
   let title = subject;
   if (pkgMatch) {
@@ -966,7 +982,7 @@ function parseSms_(sender, text, msgDate) {
       };
     }
 
-    if (isSent && /GOHAR\s+REHMAN/i.test(body) && /NayaPay/i.test(body)) {
+    if (isSent && /GOHAR\s+REHMAN/i.test(body) && (/NayaPay/i.test(body) || /2494/.test(body))) {
       return {
         type: 'transfer',
         amount,
